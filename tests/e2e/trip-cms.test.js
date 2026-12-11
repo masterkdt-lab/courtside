@@ -565,11 +565,24 @@ describe('trip cards from Supabase and homepage Edit Mode', { skip: playwright ?
     // hover: live lifts and zooms to 1.03; coming soon stays still but regains its colour, with no blur anywhere
     await page.hover('[data-trip="spanish-offseason"] h3');
     await page.waitForFunction(() => { const c = document.querySelector('[data-trip="spanish-offseason"]'); return getComputedStyle(c).boxShadow !== 'none' && getComputedStyle(c.querySelector('img')).transform === 'matrix(1.03, 0, 0, 1.03, 0, 0)'; });
+    // photo, surface and title fade on one clock: the same duration and curve for each
+    const fades = await page.$eval('[data-trip="mallorca"]', (c) => { const t = (el) => { const s = getComputedStyle(el); return [...new Set(s.transitionDuration.split(', '))].join() + ' ' + [...new Set(s.transitionTimingFunction.split(', '))].join(); }; return { card: t(c), cardProps: getComputedStyle(c).transitionProperty, photo: t(c.querySelector('img')), title: t(c.querySelector('h3')) }; });
+    assert.deepEqual(fades, { card: '0.3s ease', cardProps: 'background-color, border-color', photo: '0.3s ease', title: '0.3s ease' });
     await page.hover('[data-trip="mallorca"] h3');
+    // partway through, all three have moved and none has finished: they travel together
+    await page.waitForTimeout(130);
+    const mid = await page.$eval('[data-trip="mallorca"]', (c) => ({ bg: getComputedStyle(c).backgroundColor, photo: getComputedStyle(c.querySelector('img')).filter, title: getComputedStyle(c.querySelector('h3')).color }));
+    assert.ok(mid.bg !== 'rgb(242, 239, 231)' && mid.bg !== 'rgb(255, 253, 248)' && mid.photo !== 'saturate(0.55) brightness(0.97)' && mid.photo !== 'saturate(1) brightness(1)' && mid.title !== 'rgb(72, 68, 59)' && mid.title !== 'rgb(48, 44, 36)', `mid-fade: ${JSON.stringify(mid)}`);
     await page.waitForFunction(() => getComputedStyle(document.querySelector('[data-trip="mallorca"] img')).filter === 'saturate(1) brightness(1)');
+    assert.deepEqual(await page.$eval('[data-trip="mallorca"]', (c) => ({ bg: getComputedStyle(c).backgroundColor, border: getComputedStyle(c).borderTopColor, title: getComputedStyle(c.querySelector('h3')).color })), { bg: 'rgb(255, 253, 248)', border: 'rgb(222, 219, 209)', title: 'rgb(48, 44, 36)' }, 'the surface and title arrive at the standard card as the photo reaches full colour');
+    assert.deepEqual(await page.$eval('[data-trip="spanish-offseason"]', (c) => ({ bg: getComputedStyle(c).backgroundColor, border: getComputedStyle(c).borderTopColor, title: getComputedStyle(c.querySelector('h3')).color })), { bg: 'rgb(255, 253, 248)', border: 'rgb(222, 219, 209)', title: 'rgb(48, 44, 36)' });
     assert.deepEqual(await page.$eval('[data-trip="mallorca"]', (c) => ({ shadow: getComputedStyle(c).boxShadow, zoom: getComputedStyle(c.querySelector('img')).transform, blur: /blur/.test(getComputedStyle(c.querySelector('img')).filter + getComputedStyle(c).backdropFilter) })), { shadow: 'none', zoom: 'none', blur: false });
     await page.hover('[data-trips-section] h2');
-    await page.waitForFunction(() => getComputedStyle(document.querySelector('[data-trip="mallorca"] img')).filter === 'saturate(0.55) brightness(0.97)');
+    await page.waitForFunction(() => { const c = document.querySelector('[data-trip="mallorca"]'); return getComputedStyle(c.querySelector('img')).filter === 'saturate(0.55) brightness(0.97)' && getComputedStyle(c).backgroundColor === 'rgb(242, 239, 231)' && getComputedStyle(c.querySelector('h3')).color === 'rgb(72, 68, 59)'; }); // and back to rest together
+    // a tap (touch) does the same on a phone
+    const phone = await open({ viewport: { width: 390, height: 844 } });
+    const touch = await phone.page.evaluate(() => { const rules = [...document.styleSheets].flatMap((s) => { try { return [...s.cssRules]; } catch { return []; } }).map((r) => r.selectorText || ''); return { surface: rules.some((t) => t.includes('.card[data-kind="soon"]:active') && !t.includes(' img') && !t.includes(' h3')), photo: rules.some((t) => t.includes('.card[data-kind="soon"]:active img')), title: rules.some((t) => t.includes('.card[data-kind="soon"]:active h3')) }; });
+    assert.deepEqual(touch, { surface: true, photo: true, title: true }, ':active covers the surface, the photo and the title');
     // the same hierarchy on /trips
     const grid = await open({ at: '/trips' });
     assert.equal((await grid.page.$eval('[data-trip="mallorca"] img', (i) => getComputedStyle(i).filter)), 'saturate(0.55) brightness(0.97)');

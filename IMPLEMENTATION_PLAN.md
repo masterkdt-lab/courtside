@@ -245,3 +245,12 @@ Supersedes the row details in section 12 where they differ.
 - Quick Add notes "about 90 characters · the card shows two lines" and counts as you type; it is guidance, not a limit.
 - The private card is titled **Club Courtside** with the two-sentence description. The modal it opens is unchanged.
 - No server, Sheets or email file was touched in this pass.
+
+## 16. Private Experience modal, step 2 refresh (KC, 2026-12-11)
+
+- Step 2 now asks: **Which continent are you hoping to play on?** (a 3×2 grid of North America, Europe, South America, Africa, Asia, Oceania, with a full-width "Open to anywhere" beneath), **Is this trip for 2027?** (Yes / No / a quieter "I don't know yet", each with a circle that fills green), then the unchanged group size, readiness and optional note. "Rough timing" is gone. Subhead: "Share a few details so Jeff can map out tailored options and follow up with next steps."
+- Database (`supabase/migrations/20261211020000_private_inquiry_step2.sql`, applied): `private_inquiries` gains `continent`, `open_to_anywhere` and `is_2027` (`yes` / `no` / `unsure`); `private_inquiry_complete` takes them. "Open to anywhere" stores the flag and no continent. The old `timing` column stays and is no longer written.
+- `POST /api/private-inquiry` step 2 payload: `{ continent | openToAnywhere, is2027, groupSize, committed, note }`. The team email lists "Continent" and "For 2027?"; the guest's confirmation shows the continent. The `/admin` queue shows the continent under the destination and a "For 2027?" column in place of Timing.
+- Coming Soon photos now resaturate over 0.3s.
+- Changed for this: `lib/studio.js`, `lib/email-studio.js` (both Studio's own), the modal, the queue and CSS. No Sheets or mailer file, no new function.
+- Coming Soon cards fade as one: the photo's saturation, the card surface (beige to the standard ivory, with its border) and the title colour all use the same `0.3s ease` (`--soon-fade`) on hover, press and keyboard focus, and return together.

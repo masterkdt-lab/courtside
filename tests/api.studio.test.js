@@ -16,7 +16,7 @@ import { privateInquiryFollowup, privateInquiryGuest, privateInquiryTeam, tripMi
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ID = '11111111-1111-4111-8111-111111111111';
 const TOKEN = '22222222-2222-4222-8222-222222222222';
-const ROW = { id: ID, first_name: 'Ana', email: 'ana@example.com', destination: 'Patagonia', timing: 'Fall 2027', group_size: '7–10', committed: '4+ locked in', note: 'six couples', intent_tier: 'A', source: 'home-card' };
+const ROW = { id: ID, first_name: 'Ana', email: 'ana@example.com', destination: 'Patagonia', continent: 'South America', open_to_anywhere: false, is_2027: 'yes', group_size: '7–10', committed: '4+ locked in', note: 'six couples', intent_tier: 'A', source: 'home-card' };
 let calls;
 let handlers;
 let ip = 0;
@@ -93,27 +93,38 @@ test('step 1 refuses bad input with a message per field, and thanks a bot withou
 
 test('step 2 completes the row, then emails the team (tier in the subject) and the guest', async () => {
   handlers['/rest/v1/rpc/private_inquiry_complete'] = () => ({ data: ROW });
-  const res = await post('/api/private-inquiry', { step: 2, id: ID, token: TOKEN, timing: 'Fall 2027', groupSize: '7–10', committed: '4+ locked in', note: ' six couples ' });
+  const res = await post('/api/private-inquiry', { step: 2, id: ID, token: TOKEN, continent: 'South America', openToAnywhere: false, is2027: 'yes', groupSize: '7–10', committed: '4+ locked in', note: ' six couples ' });
   assert.deepEqual(await res.json(), { ok: true, tier: 'A' });
-  assert.deepEqual(calls[0].body, { p_id: ID, p_token: TOKEN, p_timing: 'Fall 2027', p_group_size: '7–10', p_committed: '4+ locked in', p_note: 'six couples' });
+  assert.deepEqual(calls[0].body, { p_id: ID, p_token: TOKEN, p_continent: 'South America', p_open_to_anywhere: false, p_is_2027: 'yes', p_group_size: '7–10', p_committed: '4+ locked in', p_note: 'six couples' });
   assert.equal(sentLog.length, 2);
   const team = sentLog.find((m) => String(m.to).includes(TEAM_EMAIL));
   const guest = sentLog.find((m) => String(m.to).includes('ana@example.com'));
   assert.equal(team.subject, '[Tier A] Private Trip Inquiry — Ana (Patagonia · 4+ locked in)');
-  for (const piece of ['Fall 2027', '7–10', '4+ locked in', 'six couples', 'ana@example.com', 'home-card']) assert.ok(team.text.includes(piece), piece);
+  for (const piece of ['Continent: South America', 'For 2027?: Yes', '7–10', '4+ locked in', 'six couples', 'ana@example.com', 'home-card']) assert.ok(team.text.includes(piece), piece);
+  assert.ok(team.html.includes('Continent') && team.html.includes('South America') && team.html.includes('For 2027?'));
   assert.equal(privateInquiryTeam(ROW).replyTo, 'ana@example.com', 'a reply from the team goes straight to the guest');
   assert.equal(guest.subject, 'We have your note, Ana');
-  assert.match(guest.text, /Jeff and the team are looking at your timing/);
+  assert.match(guest.text, /Jeff and the team are looking at your plans/);
   assert.ok(!/Tier|locked in/.test(guest.text), 'the guest never sees the scoring');
 });
 
+test('step 2 with “Open to anywhere”: the flag is sent with no continent, and the team email says so; “I don’t know yet” reads as Not sure yet', async () => {
+  handlers['/rest/v1/rpc/private_inquiry_complete'] = (b) => ({ data: { ...ROW, continent: b.p_continent, open_to_anywhere: b.p_open_to_anywhere, is_2027: b.p_is_2027, intent_tier: 'C', committed: 'Just me so far' } });
+  await post('/api/private-inquiry', { step: 2, id: ID, token: TOKEN, continent: 'Europe', openToAnywhere: true, is2027: 'unsure', groupSize: '4–6', committed: 'Just me so far' });
+  assert.deepEqual({ c: calls[0].body.p_continent, o: calls[0].body.p_open_to_anywhere, y: calls[0].body.p_is_2027 }, { c: null, o: true, y: 'unsure' });
+  const team = sentLog.find((m) => String(m.to).includes(TEAM_EMAIL));
+  assert.match(team.text, /Continent: Open to anywhere\nFor 2027\?: Not sure yet/);
+  assert.ok(!/Rough timing/.test(team.text));
+});
+
 test('step 2: bad answers are refused before the database is asked; a wrong token or a finished form gets one answer', async () => {
-  const bad = await post('/api/private-inquiry', { step: 2, id: ID, token: TOKEN, timing: 'Winter', groupSize: '2', committed: 'All' });
+  const bad = await post('/api/private-inquiry', { step: 2, id: ID, token: TOKEN, continent: 'Antarctica', is2027: 'maybe', groupSize: '2', committed: 'All' });
   assert.equal(bad.status, 400);
-  assert.deepEqual(Object.keys((await bad.json()).errors).sort(), ['committed', 'groupSize', 'timing']);
+  assert.deepEqual(Object.keys((await bad.json()).errors).sort(), ['committed', 'continent', 'groupSize', 'is2027']);
+  assert.equal((await post('/api/private-inquiry', { step: 2, id: ID, token: TOKEN, is2027: 'no', groupSize: '4–6', committed: 'Just me so far' })).status, 400, 'no continent and not “anywhere”');
   assert.equal(calls.length, 0);
   handlers['/rest/v1/rpc/private_inquiry_complete'] = () => ({ status: 403, data: { code: '42501', message: 'This inquiry cannot be completed.' } });
-  const closed = await post('/api/private-inquiry', { step: 2, id: ID, token: TOKEN, timing: 'Flexible', groupSize: '4–6', committed: 'Just me so far' });
+  const closed = await post('/api/private-inquiry', { step: 2, id: ID, token: TOKEN, openToAnywhere: true, is2027: 'unsure', groupSize: '4–6', committed: 'Just me so far' });
   assert.equal(closed.status, 409);
   assert.equal(sentLog.length, 0);
 });

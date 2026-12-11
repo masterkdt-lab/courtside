@@ -41,7 +41,7 @@ function fakeServerSupabase() {
     if (u.pathname === '/rest/v1/rpc/private_inquiry_complete') {
       const row = inquiries.find((r) => r.id === body.p_id && r.token === body.p_token && r.completion_status === 'partial');
       if (!row) return new Response(JSON.stringify({ code: '42501', message: 'This inquiry cannot be completed.' }), { status: 403 });
-      Object.assign(row, { timing: body.p_timing, group_size: body.p_group_size, committed: body.p_committed, note: body.p_note, completion_status: 'complete', intent_tier: body.p_committed === '4+ locked in' ? 'A' : body.p_committed === '2–3 committed' ? 'B' : 'C' });
+      Object.assign(row, { continent: body.p_continent, open_to_anywhere: body.p_open_to_anywhere, is_2027: body.p_is_2027, group_size: body.p_group_size, committed: body.p_committed, note: body.p_note, completion_status: 'complete', intent_tier: body.p_committed === '4+ locked in' ? 'A' : body.p_committed === '2–3 committed' ? 'B' : 'C' });
       return ok(row);
     }
     return new Response('{}', { status: 404 });
@@ -118,14 +118,27 @@ describe('Courtside Studio, the public side', { skip: playwright ? false : 'play
     assert.equal(sentLog.length, 0, 'no email for a half-finished inquiry');
     assert.deepEqual(await progress(page), [true, true, false]);
     const step2 = await page.$$eval('[data-form="2"] fieldset', (fs) => fs.map((f) => [f.querySelector('legend').textContent, [...f.querySelectorAll('.option')].map((o) => o.textContent)]));
-    assert.deepEqual(step2, [['Rough timing', ['Spring 2027', 'Summer 2027', 'Fall 2027', 'Flexible']], ['Total group size', ['4–6', '7–10', '11+']], ['How many are 100% ready to explore this?', ['Just me so far', '2–3 committed', '4+ locked in']]]);
+    assert.equal(await page.textContent('.pm-step[data-step="2"] .pm-lede'), 'Share a few details so Jeff can map out tailored options and follow up with next steps.');
+    assert.deepEqual(step2, [['Which continent are you hoping to play on?', ['North America', 'Europe', 'South America', 'Africa', 'Asia', 'Oceania', 'Open to anywhere']], ['Is this trip for 2027?', ['Yes', 'No', 'I don’t know yet']], ['Total group size', ['4–6', '7–10', '11+']], ['How many are 100% ready to explore this?', ['Just me so far', '2–3 committed', '4+ locked in']]]);
+    // the continents: three across, two down, then "Open to anywhere" across the whole row
+    const grid = await page.$$eval('.pm-continents .option', (o) => { const g = o[0].parentNode.getBoundingClientRect(); return o.map((x) => { const r = x.getBoundingClientRect(); return [Math.round(r.left - g.left), Math.round(r.top - g.top), Math.round(r.width), Math.round(g.width)]; }); });
+    assert.deepEqual([new Set(grid.slice(0, 6).map((r) => r[0])).size, new Set(grid.slice(0, 6).map((r) => r[1])).size], [3, 2], 'a 3×2 grid');
+    assert.ok(grid[6][0] === 0 && grid[6][2] === grid[6][3] && grid[6][1] > grid[5][1], '“Open to anywhere” spans row 3');
+    // the 2027 choices carry a circle that fills with forest green when chosen
+    const circle = (label) => page.evaluate((t) => { const o = [...document.querySelectorAll('.pm-circles .option')].find((x) => x.textContent === t); const b = getComputedStyle(o, '::before'); return { round: b.borderRadius, w: b.width, fill: b.backgroundColor }; }, label);
+    assert.deepEqual(await circle('Yes'), { round: '50%', w: '15px', fill: 'rgb(255, 255, 255)' });
+    assert.equal(await page.$eval('.pm-circles .option.subtle', (o) => o.textContent + '|' + getComputedStyle(o).borderTopStyle + '|' + getComputedStyle(o).fontWeight), 'I don’t know yet|dashed|400', 'the third choice is quieter');
     const card = await page.$eval('[data-form="2"] .option', (o) => { const s = getComputedStyle(o); return { border: s.borderTopWidth + ' ' + s.borderTopStyle, radius: s.borderRadius, radioHidden: getComputedStyle(o.querySelector('input')).opacity }; });
     assert.deepEqual(card, { border: '1px solid', radius: '3px', radioHidden: '0' });
     await page.click('[data-form="2"] button');
-    assert.equal(await page.textContent('[data-form="2"] .form-status'), 'Choose a rough timing.');
-    await page.click('.option:has-text("Fall 2027")');
+    assert.equal(await page.textContent('[data-form="2"] .form-status'), 'Choose a continent, or “Open to anywhere”.');
+    await page.click('.option:has-text("South America")');
     assert.equal(await page.textContent('[data-form="2"] .form-status'), '', 'the reminder clears once something is chosen');
-    await page.waitForFunction(() => getComputedStyle([...document.querySelectorAll('.pm-options .option')].find((o) => o.textContent === 'Fall 2027')).borderTopColor === 'rgb(52, 76, 59)'); // the chosen card is outlined in green
+    await page.waitForFunction(() => getComputedStyle([...document.querySelectorAll('.pm-options .option')].find((o) => o.textContent === 'South America')).borderTopColor === 'rgb(52, 76, 59)'); // the chosen card is outlined in green
+    await page.click('[data-form="2"] button');
+    assert.equal(await page.textContent('[data-form="2"] .form-status'), 'Tell us whether this is for 2027.');
+    await page.click('.pm-circles .option:has-text("Yes")');
+    await page.waitForFunction(() => getComputedStyle([...document.querySelectorAll('.pm-circles .option')].find((o) => o.textContent === 'Yes'), '::before').backgroundColor === 'rgb(52, 76, 59)'); // the circle fills
     await page.click('.option:has-text("7–10")');
     await page.click('.option:has-text("4+ locked in")');
     await page.fill('#pm-note', 'Six couples, one birthday');
@@ -134,7 +147,8 @@ describe('Courtside Studio, the public side', { skip: playwright ? false : 'play
     await page.waitForSelector('.pm-step[data-step="3"]:not([hidden])');
     assert.deepEqual(await progress(page), [true, true, true]);
     assert.equal(await page.textContent('.pm-done-title'), 'Thank you, Ana.');
-    assert.deepEqual({ ...inquiries[0], id: 0, token: 0 }, { id: 0, token: 0, first_name: 'Ana', email: 'ana@example.com', destination: 'Patagonia', source: 'home-card', completion_status: 'complete', timing: 'Fall 2027', group_size: '7–10', committed: '4+ locked in', note: 'Six couples, one birthday', intent_tier: 'A' });
+    assert.deepEqual({ ...inquiries[0], id: 0, token: 0 }, { id: 0, token: 0, first_name: 'Ana', email: 'ana@example.com', destination: 'Patagonia', source: 'home-card', completion_status: 'complete', continent: 'South America', open_to_anywhere: false, is_2027: 'yes', group_size: '7–10', committed: '4+ locked in', note: 'Six couples, one birthday', intent_tier: 'A' });
+    assert.match(sentLog.find((m) => m.subject.startsWith('[Tier A]')).text, /Continent: South America\nFor 2027\?: Yes/);
     assert.deepEqual(sentLog.map((m) => m.subject).sort(), ['We have your note, Ana', '[Tier A] Private Trip Inquiry — Ana (Patagonia · 4+ locked in)']);
     assert.deepEqual(sentLog.find((m) => m.subject.startsWith('[Tier A]')).to, ['team@courtsidetravel.co']);
     await page.click('.pm-close');
@@ -154,11 +168,15 @@ describe('Courtside Studio, the public side', { skip: playwright ? false : 'play
       await page.fill('#pm-name', 'Bo'); await page.fill('#pm-email', 'bo@example.com'); await page.fill('#pm-where', 'Kyoto');
       await page.click('[data-form="1"] button');
       await page.waitForSelector('.pm-step[data-step="2"]:not([hidden])');
+      await page.waitForTimeout(450); // the step's fade-in
+      await shot(page, 'pm-2-phone');
+      const s2 = await page.$eval('dialog.pm', (d) => { const g = [...d.querySelectorAll('.pm-options .option')].map((x) => x.getBoundingClientRect()); const r = d.getBoundingClientRect(); return { cols: new Set(g.slice(0, 6).map((x) => Math.round(x.left))).size, inside: g.every((x) => x.left >= r.left && x.right <= r.right), oneLine: g.every((x) => x.height < 60) || g.map((x) => Math.round(x.height)).join(), fits: [...d.querySelectorAll('.pm-options .option')].every((o) => o.scrollWidth <= o.clientWidth + 1), noSideScroll: d.querySelector('.pm-scroll').scrollWidth <= d.querySelector('.pm-scroll').clientWidth }; });
+      assert.deepEqual(s2, { cols: 3, inside: true, oneLine: true, fits: true, noSideScroll: true }, 'step 2 fits a phone: three across, every label on one line and inside its card');
       if (!committed) { await page.keyboard.press('Escape'); await page.waitForSelector('dialog.pm', { state: 'detached' }); continue; }
-      await page.click('.option:has-text("Flexible")'); await page.click('.option:has-text("4–6")'); await page.click(`.option:has-text("${committed}")`);
+      await page.click('.option:has-text("Open to anywhere")'); await page.click('.option:has-text("I don’t know yet")'); await page.click('.option:has-text("4–6")'); await page.click(`.option:has-text("${committed}")`);
       await page.click('[data-form="2"] button');
       await page.waitForSelector('.pm-step[data-step="3"]:not([hidden])');
-      assert.equal(inquiries.at(-1).intent_tier, tier);
+      assert.deepEqual([inquiries.at(-1).intent_tier, inquiries.at(-1).continent, inquiries.at(-1).open_to_anywhere, inquiries.at(-1).is_2027], [tier, null, true, 'unsure']);
       await page.click('.pm-close');
     }
     assert.deepEqual(inquiries.map((r) => r.completion_status), ['partial', 'complete', 'complete']);

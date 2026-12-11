@@ -43,10 +43,10 @@ function freshDb() {
   db = { trips: seed().map(sync), drafts: new Map(), pages: new Map(), internal: new Map(), writes: [],
     interest: [{ trip_id: '22222222-2222-4222-8222-222222222222', name: 'Ana', email: 'ana@example.com', kind: 'interest', created_at: '2026-12-09T10:00:00Z' }, { trip_id: '22222222-2222-4222-8222-222222222222', name: 'Bo', email: 'bo@example.com', kind: 'interest', created_at: '2026-12-10T10:00:00Z' }, { trip_id: '33333333-3333-4333-8333-333333333333', name: 'Cy', email: 'cy@example.com', kind: 'request', created_at: '2026-12-10T11:00:00Z' }],
     inquiries: [
-      { id: 'c1', first_name: 'Carl', email: 'carl@example.com', destination: 'Tuscany', timing: 'Flexible', group_size: '4–6', committed: 'Just me so far', note: '', completion_status: 'complete', intent_tier: 'C', status: 'new', created_at: '2026-12-10T09:00:00Z' },
-      { id: 'p1', first_name: 'Pat', email: 'pat@example.com', destination: 'Oslo', timing: null, group_size: null, committed: null, note: '', completion_status: 'partial', intent_tier: null, status: 'new', created_at: '2026-12-10T12:00:00Z' },
-      { id: 'a1', first_name: 'Ana', email: 'ana@example.com', destination: 'Patagonia', timing: 'Fall 2027', group_size: '7–10', committed: '4+ locked in', note: 'Six couples', completion_status: 'complete', intent_tier: 'A', status: 'new', created_at: '2026-12-08T09:00:00Z' },
-      { id: 'b1', first_name: 'Bea', email: 'bea@example.com', destination: 'Kyoto', timing: 'Spring 2027', group_size: '11+', committed: '2–3 committed', note: '', completion_status: 'complete', intent_tier: 'B', status: 'contacted', created_at: '2026-12-09T09:00:00Z' },
+      { id: 'c1', first_name: 'Carl', email: 'carl@example.com', destination: 'Tuscany', continent: null, open_to_anywhere: true, is_2027: 'unsure', group_size: '4–6', committed: 'Just me so far', note: '', completion_status: 'complete', intent_tier: 'C', status: 'new', created_at: '2026-12-10T09:00:00Z' },
+      { id: 'p1', first_name: 'Pat', email: 'pat@example.com', destination: 'Oslo', continent: null, open_to_anywhere: false, is_2027: null, group_size: null, committed: null, note: '', completion_status: 'partial', intent_tier: null, status: 'new', created_at: '2026-12-10T12:00:00Z' },
+      { id: 'a1', first_name: 'Ana', email: 'ana@example.com', destination: 'Patagonia', continent: 'South America', open_to_anywhere: false, is_2027: 'yes', group_size: '7–10', committed: '4+ locked in', note: 'Six couples', completion_status: 'complete', intent_tier: 'A', status: 'new', created_at: '2026-12-08T09:00:00Z' },
+      { id: 'b1', first_name: 'Bea', email: 'bea@example.com', destination: 'Kyoto', continent: 'Asia', open_to_anywhere: false, is_2027: 'no', group_size: '11+', committed: '2–3 committed', note: '', completion_status: 'complete', intent_tier: 'B', status: 'contacted', created_at: '2026-12-09T09:00:00Z' },
     ],
     media: [{ id: 'm1', url: '/assets/court.jpg', path: null, alt: 'A clay court', tags: ['Tennis'] }, { id: 'm2', url: '/assets/spain.jpg', path: null, alt: 'Old town', tags: ['City', 'Coast'] }] };
 }
@@ -162,11 +162,12 @@ describe('Courtside Studio for admins', { skip: playwright ? false : 'playwright
       ['In Progress 1', [{ name: 'Geneva in May', loc: 'LAKE GENEVA', n: '1', dots: 'Host· Dates· Pricing· Page Ready·', href: '/admin/trips/geneva', open: 'Open Studio →' }]],
       ['Teasers 1', [{ name: 'A little more Mallorca', loc: 'THE MEDITERRANEAN', n: '2', dots: 'Host· Dates· Pricing· Page Ready·', href: '/admin/trips/mallorca', open: 'Open Studio →' }]],
     ]);
+    assert.deepEqual(await page.$$eval('.cc-table th', (h) => h.map((x) => x.textContent)), ['Name', 'Destination', 'For 2027?', 'Group size', 'Locked in', 'Tier', 'Status']);
     const queue = await page.$$eval('.cc-table tbody tr', (rows) => rows.map((r) => [...r.querySelectorAll('td')].map((d) => d.textContent.trim())));
     assert.deepEqual(queue, [
-      ['Anaana@example.com', 'PatagoniaSix couples', 'Fall 2027', '7–10', '4+ locked in', 'Tier A', 'New'],
-      ['Beabea@example.com', 'Kyoto', 'Spring 2027', '11+', '2–3 committed', 'Tier B', 'Contacted'],
-      ['Carlcarl@example.com', 'Tuscany', 'Flexible', '4–6', 'Just me so far', 'Tier C', 'New'],
+      ['Anaana@example.com', 'PatagoniaSouth AmericaSix couples', 'Yes', '7–10', '4+ locked in', 'Tier A', 'New'],
+      ['Beabea@example.com', 'KyotoAsia', 'No', '11+', '2–3 committed', 'Tier B', 'Contacted'],
+      ['Carlcarl@example.com', 'TuscanyOpen to anywhere', 'Not sure yet', '4–6', 'Just me so far', 'Tier C', 'New'],
       ['Patpat@example.com', 'Oslo', '—', '—', '—', 'Step 1 only', 'New'],
     ]);
     await shot(page, 'cc');

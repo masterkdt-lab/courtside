@@ -178,10 +178,14 @@ html.cs-popup-open{overflow:hidden}
 .card[data-kind=live]{background:#fffdf8}
 .card[data-kind=live]:hover{box-shadow:0 14px 32px #302c2424;transform:translateY(-2px)}
 .card[data-kind=live] a:hover img{transform:scale(1.03)}
-.card[data-kind=soon]{background:#f2efe7;border-color:#e4e0d5;cursor:pointer}
-.card[data-kind=soon] img{filter:saturate(.55) brightness(.97);transform:none!important;transition:filter .45s ease}
+/* Coming Soon at rest: beiged surface, softened title, desaturated photo. Under the pointer, a finger or keyboard
+   focus all three return to the standard card together: one duration and one curve (--soon-fade) for every part. */
+.card[data-kind=soon]{--soon-fade:.3s ease;background:#f2efe7;border-color:#e4e0d5;cursor:pointer;transition:background-color var(--soon-fade),border-color var(--soon-fade)}
+.card[data-kind=soon] img{filter:saturate(.55) brightness(.97);transform:none!important;transition:filter var(--soon-fade)}
+.card[data-kind=soon] h3{color:#48443b;transition:color var(--soon-fade)}
+.card[data-kind=soon]:hover,.card[data-kind=soon]:active,.card[data-kind=soon]:focus-within{background:#fffdf8;border-color:var(--line)}
 .card[data-kind=soon]:hover img,.card[data-kind=soon]:active img,.card[data-kind=soon]:focus-within img{filter:saturate(1) brightness(1)}
-.card[data-kind=soon] h3{color:#48443b}
+.card[data-kind=soon]:hover h3,.card[data-kind=soon]:active h3,.card[data-kind=soon]:focus-within h3{color:var(--ink)}
 .cms-preview .card[data-kind]{transform:none;box-shadow:none;cursor:default}
 
 /* "Keep me posted" dialog for a Coming Soon trip (courtsideTrips.openInterest). */
@@ -220,7 +224,7 @@ dialog.trip-interest .btn[disabled]{opacity:.6;cursor:progress}
   .ti-body{padding:26px 22px 24px;overflow:visible}
   .ti-body h2{font-size:28px}
 }
-@media(prefers-reduced-motion:reduce){.grid.trip-scroller{scroll-behavior:auto}.card[data-kind],.card[data-kind=soon] img,.trip-row::before,.trip-row::after{transition:none}.card[data-kind=live]:hover{transform:none}}
+@media(prefers-reduced-motion:reduce){.grid.trip-scroller{scroll-behavior:auto}.card[data-kind],.card[data-kind=soon],.card[data-kind=soon] img,.card[data-kind=soon] h3,.trip-row::before,.trip-row::after{transition:none}.card[data-kind=live]:hover{transform:none}}
 
 /* The private-experience modal (public/cms/private-modal.js): the soft-launch form's look (ivory surface, serif
    headline, roomy inputs, thin-bordered choice cards) with a three-part progress line across the top. */
@@ -252,6 +256,16 @@ dialog.pm::backdrop{background:#302c24a6}
 .pm-options .option input{position:absolute;opacity:0;width:1px;height:1px;margin:0}
 .pm-options .option:has(input:focus-visible){outline:2px solid var(--green);outline-offset:2px}
 .pm-options .option:hover{border-color:#b9b5a8}
+/* Step 2: the continents are a 3×2 grid with "Open to anywhere" across the full row beneath; the 2027 question's
+   choices carry a small circle that fills with green when chosen. */
+.pm-options.pm-continents{grid-template-columns:repeat(3,minmax(0,1fr))}
+.pm-options.pm-continents .option.wide{grid-column:1/-1}
+.pm-options.pm-circles{grid-template-columns:repeat(3,minmax(0,1fr))}
+.pm-options.pm-circles .option{display:flex;align-items:center;justify-content:center;gap:9px;text-align:left}
+.pm-options.pm-circles .option::before{content:'';flex:none;width:15px;height:15px;border-radius:50%;border:1.5px solid #b9b5a8;background:#fff;box-shadow:inset 0 0 0 3px #fff;transition:background .2s,border-color .2s}
+.pm-options.pm-circles .option:has(input:checked)::before{background:var(--green);border-color:var(--green)}
+.pm-options.pm-circles .option.subtle{font-weight:400;color:var(--muted);border-style:dashed}
+.pm-options.pm-circles .option.subtle:has(input:checked){color:var(--ink);border-style:solid}
 .pm-options .option:has(input:checked),.pm-options .option:has(input:checked):hover{border-color:var(--green);background:#edf0e8}
 .pm-form .form-status{min-height:18px;margin:12px 0 0;font-size:13px;color:#a23b2a}
 .pm-form .btn.full,.pm-done .btn.full{display:flex;width:100%;margin-top:8px;cursor:pointer}
@@ -262,7 +276,12 @@ dialog.pm::backdrop{background:#302c24a6}
 .pm-done .btn.full{margin-top:24px}
 .pm-x{position:absolute;top:13px;right:10px;z-index:2;width:36px;height:36px;border:0;border-radius:50%;background:#fffdf8d9;color:var(--ink);font-size:22px;line-height:1;cursor:pointer}
 .pm-x:hover{background:#fff}
-@media(max-width:800px){.pm-photo{height:130px}.pm-body{padding:22px 20px 24px}.pm-body h2{font-size:28px}.pm-options{grid-template-columns:1fr 1fr}}
+@media(max-width:800px){.pm-photo{height:130px}.pm-body{padding:22px 18px 24px}.pm-body h2{font-size:28px}
+  /* On a phone every step-2 question stays three across (the page's own one-column rule for choices does not apply here). */
+  .pm-form .soft-choice .pm-options{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+  .pm-form .pm-options .option{padding:13px 2px;font-size:11.5px;letter-spacing:-.15px;white-space:nowrap}
+  .pm-form .pm-options.pm-circles .option{gap:5px}
+  .pm-form .pm-options.pm-circles .option::before{width:13px;height:13px;box-shadow:inset 0 0 0 2.5px #fff}}
 @media(prefers-reduced-motion:reduce){.pm-step{animation:none}.pm-progress span{transition:none}}
 /* Studio-built trip pages: the facts' second line is a span here (it is plain text on the Spain page). */
 [data-trip-page] .facts span{display:block}

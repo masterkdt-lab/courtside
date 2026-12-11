@@ -10,6 +10,7 @@
   var STAGES = [['live', 'Live'], ['in_progress', 'In Progress'], ['teaser', 'Teasers'], ['archived', 'Archived']];
   var STATUS = [['new', 'New'], ['contacted', 'Contacted'], ['proposal_sent', 'Proposal Sent']];
   var TIER_ORDER = { A: 0, B: 1, C: 2 };
+  var Y2027 = { yes: 'Yes', no: 'No', unsure: 'Not sure yet' };
   var TRIP_SELECT = 'id,slug,title,location,description,stage,status,page_kind,display_order,dates_text,price_per_player,image_url,image_path,image_alt,badge,footer_note,cta_label,inquiry_url,whole_card_link,host_ref,host:hosts(first_name,name),internal:trip_internal(fora_url),draft:trip_page_drafts(content)';
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function one(x) { return Array.isArray(x) ? x[0] : x; }
@@ -60,12 +61,13 @@
         return ta - tb || String(b.created_at).localeCompare(String(a.created_at));
       });
       if (!rows.length) { root.querySelector('[data-cc-inquiries]').innerHTML = '<p class="cc-empty">No private inquiries yet. They arrive from the “Make your own private trip” card and the trip pages.</p>'; return; }
-      root.querySelector('[data-cc-inquiries]').innerHTML = '<table class="cc-table"><thead><tr><th>Name</th><th>Destination</th><th>Timing</th><th>Group size</th><th>Locked in</th><th>Tier</th><th>Status</th></tr></thead><tbody>' + rows.map(function (r) {
+      root.querySelector('[data-cc-inquiries]').innerHTML = '<table class="cc-table"><thead><tr><th>Name</th><th>Destination</th><th>For 2027?</th><th>Group size</th><th>Locked in</th><th>Tier</th><th>Status</th></tr></thead><tbody>' + rows.map(function (r) {
         var label = (STATUS.filter(function (s) { return s[0] === r.status; })[0] || STATUS[0])[1];
         var next = STATUS[(STATUS.map(function (s) { return s[0]; }).indexOf(r.status) + 1) % STATUS.length];
         var partial = r.completion_status !== 'complete';
+        var place = r.open_to_anywhere ? 'Open to anywhere' : (r.continent || '');
         return '<tr data-inquiry="' + esc(r.id) + '"><td class="cc-person"><strong>' + esc(r.first_name) + '</strong><a href="mailto:' + esc(r.email) + '">' + esc(r.email) + '</a></td>' +
-          '<td data-l="Destination">' + esc(r.destination) + (r.note ? '<div class="cc-note">' + esc(r.note) + '</div>' : '') + '</td><td data-l="Timing">' + esc(r.timing || '—') + '</td><td data-l="Group size">' + esc(r.group_size || '—') + '</td><td data-l="Locked in">' + esc(r.committed || '—') + '</td>' +
+          '<td data-l="Destination">' + esc(r.destination) + (place ? '<div class="cc-note">' + esc(place) + '</div>' : '') + (r.note ? '<div class="cc-note">' + esc(r.note) + '</div>' : '') + '</td><td data-l="For 2027?">' + esc(Y2027[r.is_2027] || '—') + '</td><td data-l="Group size">' + esc(r.group_size || '—') + '</td><td data-l="Locked in">' + esc(r.committed || '—') + '</td>' +
           '<td><span class="cc-tier ' + (partial ? 'partial' : esc(r.intent_tier)) + '">' + (partial ? 'Step 1 only' : 'Tier ' + esc(r.intent_tier)) + '</span></td>' +
           '<td><button type="button" class="cc-status" data-status="' + esc(r.status) + '" data-next="' + next[0] + '" aria-label="Status: ' + label + '. Click to mark ' + next[1] + '.">' + label + '</button></td></tr>';
       }).join('') + '</tbody></table>';
@@ -76,7 +78,7 @@
       return Promise.all([
         client.from('trips').select(TRIP_SELECT).order('display_order', { ascending: true }),
         client.from('trip_interest').select('trip_id'),
-        client.from('private_inquiries').select('id,first_name,email,destination,timing,group_size,committed,note,completion_status,intent_tier,status,created_at').order('created_at', { ascending: false }).limit(300),
+        client.from('private_inquiries').select('id,first_name,email,destination,continent,open_to_anywhere,is_2027,group_size,committed,note,completion_status,intent_tier,status,created_at').order('created_at', { ascending: false }).limit(300),
       ]).then(function (res) {
         if (res[0].error) throw res[0].error;
         state.trips = res[0].data || [];

@@ -1,15 +1,18 @@
 // public/cms/private-modal.js — the two-step "private experience" modal (IMPLEMENTATION_PLAN.md section 14).
 // Opened from the "Make your own private trip" card and from the link in every trip page's third question
 // (public/cms/trips.js loads this file on the first such click). Step 1 (first name, email, where) is saved the
-// moment Continue is pressed; step 2 (timing, group size, how many are ready, an optional note) completes the
+// moment Continue is pressed; step 2 (continent, whether it is for 2027, group size, how many are ready, a note) completes the
 // same inquiry. Both go to POST /api/private-inquiry, which stores them in Supabase and sends the emails.
 // The /private-groups page and its form are a separate thing and are not involved.
 (function () {
   'use strict';
   if (window.courtsidePrivateModal) return;
   var EMAIL = /^[^@\s<>]+@[^@\s<>]+\.[^@\s<>.]{2,}$/;
+  // value: what is sent; label: what is shown. "Open to anywhere" is sent as the openToAnywhere flag, with no continent.
+  var ANYWHERE = 'Open to anywhere';
   var QUESTIONS = [
-    { name: 'timing', legend: 'Rough timing', options: ['Spring 2027', 'Summer 2027', 'Fall 2027', 'Flexible'] },
+    { name: 'continent', legend: 'Which continent are you hoping to play on?', grid: 'pm-continents', options: ['North America', 'Europe', 'South America', 'Africa', 'Asia', 'Oceania', { value: ANYWHERE, cls: 'wide' }] },
+    { name: 'is2027', legend: 'Is this trip for 2027?', grid: 'pm-circles', options: [{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }, { value: 'unsure', label: 'I don’t know yet', cls: 'subtle' }] },
     { name: 'groupSize', legend: 'Total group size', options: ['4–6', '7–10', '11+'] },
     { name: 'committed', legend: 'How many are 100% ready to explore this?', options: ['Just me so far', '2–3 committed', '4+ locked in'] },
   ];
@@ -41,17 +44,18 @@
         '<p class="form-status" role="alert"></p><button class="btn full" type="submit">Continue →</button>' +
         '<p class="pm-note">Two quick steps. No payment, no commitment. <a href="/privacy" target="_blank" rel="noopener">Privacy</a></p></form></div></section>' +
       '<section class="pm-step" data-step="2" hidden><div class="pm-body">' +
-        '<div class="eyebrow">ALMOST THERE</div><h2 tabindex="-1" class="pm-h2">A little about your group.</h2><p class="pm-lede">Three taps, so we come back with the right idea.</p>' +
+        '<div class="eyebrow">ALMOST THERE</div><h2 tabindex="-1" class="pm-h2">A little about your group.</h2><p class="pm-lede">Share a few details so Jeff can map out tailored options and follow up with next steps.</p>' +
         '<form class="pm-form" data-form="2" novalidate>' +
         QUESTIONS.map(function (q) {
-          return '<fieldset class="soft-choice"><legend>' + esc(q.legend) + '</legend><div class="options pm-options">' + q.options.map(function (o) {
-            return '<label class="option"><input type="radio" name="' + q.name + '" value="' + esc(o) + '">' + esc(o) + '</label>';
+          return '<fieldset class="soft-choice"><legend>' + esc(q.legend) + '</legend><div class="options pm-options' + (q.grid ? ' ' + q.grid : '') + '">' + q.options.map(function (o) {
+            var value = typeof o === 'string' ? o : o.value, label = typeof o === 'string' ? o : (o.label || o.value), cls = typeof o === 'string' ? '' : (o.cls || '');
+            return '<label class="option' + (cls ? ' ' + cls : '') + '"><input type="radio" name="' + q.name + '" value="' + esc(value) + '">' + esc(label) + '</label>';
           }).join('') + '</div></fieldset>';
         }).join('') +
         '<label for="pm-note">Anything else? <span class="muted">· optional</span></label><input id="pm-note" name="note" maxlength="300" placeholder="A birthday, a must-play club, a date to work around…">' +
         '<p class="form-status" role="alert"></p><button class="btn full" type="submit">Send to Courtside</button></form></div></section>' +
       '<section class="pm-step" data-step="3" hidden><div class="pm-body pm-done">' +
-        '<div class="eyebrow">RECEIVED</div><h2 tabindex="-1" class="pm-h2 pm-done-title">Thank you.</h2><p class="pm-lede">Jeff and the team are looking at your timing and your group. One of us will write to you personally, and a confirmation is on its way to your inbox.</p>' +
+        '<div class="eyebrow">RECEIVED</div><h2 tabindex="-1" class="pm-h2 pm-done-title">Thank you.</h2><p class="pm-lede">Jeff and the team are looking at your plans and your group. One of us will write to you personally, and a confirmation is on its way to your inbox.</p>' +
         '<button type="button" class="btn full pm-close">Done</button></div></section>' +
       '</div>';
     document.body.appendChild(d);
@@ -106,13 +110,15 @@
       e.preventDefault();
       var f = e.currentTarget;
       var pick = function (n) { var el = f.querySelector('input[name="' + n + '"]:checked'); return el ? el.value : ''; };
-      var v = { timing: pick('timing'), groupSize: pick('groupSize'), committed: pick('committed'), note: f.elements.note.value.trim() };
-      if (!v.timing) return fail(f, 'Choose a rough timing.');
+      var place = pick('continent');
+      var v = { continent: place && place !== ANYWHERE ? place : '', openToAnywhere: place === ANYWHERE, is2027: pick('is2027'), groupSize: pick('groupSize'), committed: pick('committed'), note: f.elements.note.value.trim() };
+      if (!place) return fail(f, 'Choose a continent, or “Open to anywhere”.');
+      if (!v.is2027) return fail(f, 'Tell us whether this is for 2027.');
       if (!v.groupSize) return fail(f, 'Choose a group size.');
       if (!v.committed) return fail(f, 'Tell us how many are ready.');
       fail(f, '');
       busy(f, true, 'Sending…');
-      send({ step: 2, id: inquiry.id, token: inquiry.token, timing: v.timing, groupSize: v.groupSize, committed: v.committed, note: v.note }).then(function (r) {
+      send({ step: 2, id: inquiry.id, token: inquiry.token, continent: v.continent, openToAnywhere: v.openToAnywhere, is2027: v.is2027, groupSize: v.groupSize, committed: v.committed, note: v.note }).then(function (r) {
         busy(f, false, 'Send to Courtside');
         if (r.status === 200 && r.data.ok) {
           d.querySelector('.pm-done-title').textContent = 'Thank you, ' + firstName + '.';

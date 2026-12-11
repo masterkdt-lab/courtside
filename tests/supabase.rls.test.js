@@ -17,6 +17,7 @@ const read = (f) => fs.readFileSync(path.join(ROOT, 'supabase', f), 'utf8');
 const MIGRATION = read('migrations/20261210000000_trip_cms.sql');
 const INTEREST = read('migrations/20261211000000_trip_interest.sql');
 const STUDIO = read('migrations/20261211010000_studio.sql');
+const STEP2 = read('migrations/20261211020000_private_inquiry_step2.sql');
 const SEED = read('seed.sql');
 
 const SUPABASE_STANDIN = `
@@ -52,6 +53,7 @@ before(async () => {
   await db.exec(INTEREST);
   await db.exec(SEED);
   await db.exec(STUDIO);
+  await db.exec(STEP2);
   for (const [name, id] of Object.entries(USERS)) await db.query('insert into auth.users (id, email) values ($1, $2)', [id, `${name}@example.test`]);
   for (const role of ['admin', 'host', 'captain']) await db.query('update public.profiles set role = $1 where id = $2', [role, USERS[role]]);
   await db.exec(`insert into public.trips (slug, title, image_url, status) values ('secret-draft', 'Draft', '/assets/x.jpg', 'draft');
@@ -299,18 +301,24 @@ test('private inquiries: step 1 saves a partial row at once; step 2 needs the to
   assert.match(start.id, /^[0-9a-f-]{36}$/); assert.match(start.token, /^[0-9a-f-]{36}$/);
   assert.deepEqual(await one('select first_name, email, destination, source, completion_status, intent_tier, status from public.private_inquiries where id = $1', [start.id]),
     { first_name: 'Ana', email: 'ana@example.com', destination: 'Patagonia', source: 'home-card', completion_status: 'partial', intent_tier: null, status: 'new' });
-  const complete = (token, committed = '4+ locked in', timing = 'Fall 2027') => as('anon', `select public.private_inquiry_complete($1, $2, $3, '7–10', $4, ' six couples ') as r`, [start.id, token, timing, committed]);
+  // step 2: (continent | open to anywhere), is it for 2027, group size, how many are ready, a note
+  const complete = (token, { committed = '4+ locked in', continent = 'South America', open = false, is2027 = 'yes' } = {}) => as('anon', `select public.private_inquiry_complete($1, $2, $3, $4, $5, '7–10', $6, ' six couples ') as r`, [start.id, token, continent, open, is2027, committed]);
   await denied(complete('00000000-0000-4000-8000-000000000000'), /cannot be completed/);
-  await assert.rejects(complete(start.token, 'Everyone'), /check constraint/);
-  await assert.rejects(complete(start.token, '4+ locked in', 'Winter 2030'), /check constraint/);
+  await assert.rejects(complete(start.token, { committed: 'Everyone' }), /check constraint/);
+  await assert.rejects(complete(start.token, { continent: 'Antarctica' }), /check constraint/);
+  await assert.rejects(complete(start.token, { is2027: 'maybe' }), /check constraint/);
+  await denied(complete(start.token, { continent: null }), /cannot be completed/); // neither a continent nor "anywhere"
+  await denied(complete(start.token, { is2027: null }), /cannot be completed/);
   const done = (await complete(start.token)).rows[0].r;
-  assert.deepEqual({ ...done, id: 0, created_at: 0 }, { id: 0, created_at: 0, first_name: 'Ana', email: 'ana@example.com', destination: 'Patagonia', timing: 'Fall 2027', group_size: '7–10', committed: '4+ locked in', note: 'six couples', intent_tier: 'A', source: 'home-card' });
+  assert.deepEqual({ ...done, id: 0, created_at: 0 }, { id: 0, created_at: 0, first_name: 'Ana', email: 'ana@example.com', destination: 'Patagonia', continent: 'South America', open_to_anywhere: false, is_2027: 'yes', group_size: '7–10', committed: '4+ locked in', note: 'six couples', intent_tier: 'A', source: 'home-card' });
   await denied(complete(start.token), /cannot be completed/); // once only
   for (const [committed, tier] of [['2–3 committed', 'B'], ['Just me so far', 'C']]) {
     const s = (await as('anon', `select public.private_inquiry_start('Bo', 'bo@example.com', 'Kyoto') as r`)).rows[0].r;
-    const d = (await as('anon', `select public.private_inquiry_complete($1, $2, 'Flexible', '4–6', $3) as r`, [s.id, s.token, committed])).rows[0].r;
-    assert.equal(d.intent_tier, tier);
+    // "Open to anywhere" wins over any continent sent with it: the flag is stored and the continent is not
+    const d = (await as('anon', `select public.private_inquiry_complete($1, $2, 'Asia', true, 'unsure', '4–6', $3) as r`, [s.id, s.token, committed])).rows[0].r;
+    assert.deepEqual([d.intent_tier, d.continent, d.open_to_anywhere, d.is_2027], [tier, null, true, 'unsure']);
   }
+  await assert.rejects(db.query(`update public.private_inquiries set continent = 'Asia' where open_to_anywhere`), /private_inquiries_one_place/);
   await assert.rejects(as('anon', `select public.private_inquiry_start('Ana', 'not-an-email', 'X')`), /check constraint/);
   await assert.rejects(as('anon', `select public.private_inquiry_start('', 'a@example.com', 'X')`), /check constraint/);
 });
