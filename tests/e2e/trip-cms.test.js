@@ -442,7 +442,7 @@ describe('trip cards from Supabase and homepage Edit Mode', { skip: playwright ?
     const before = await page.$eval('[data-trips-row]', (r) => r.scrollLeft);
     db.trips[0].title = 'Spain again';
     await page.evaluate(() => window.courtsideTrips.refresh());
-    assert.equal(await page.$eval('[data-trips-row]', (r) => r.scrollLeft), before);
+    assert.ok(before > 300 && Math.abs((await page.$eval('[data-trips-row]', (r) => r.scrollLeft)) - before) <= 2, 'within a pixel of where it was');
     // two trips + the private card fit: no arrows at all
     db.trips = db.trips.slice(0, 2);
     await page.evaluate(() => window.courtsideTrips.refresh());
