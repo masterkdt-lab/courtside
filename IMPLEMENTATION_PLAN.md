@@ -285,6 +285,6 @@ The continent grid and "Open to anywhere" are gone; their columns stay for old r
 
 Changed files are Studio's own (`lib/studio.js`, `lib/email-studio.js`), front-end files and one migration (`20261211040000_club_flow_and_change_requests.sql`, applied). No Sheets or mailer file, no new function, no new address.
 
-## 19. Wide-screen frame (KC, 2026-12-11)
+## 19. Wide screens: header only (KC, 2026-12-11)
 
-From 1360px up (`public/v2.css`, one media block), the header, hero, full-width sections, trip row, newsletter band and footer share one side gutter: 5vw until the content reaches 1280px (about 1420px wide), then whatever centres a 1280px frame. The logo, hero copy, section headings and first card share a left edge; the navigation, hero photo and section links share a right one. The header's background and rule still span the window. Below 1360px nothing changed (measured before and after at 390, 1024, 1280 and 1359px). At 1440px the homepage cards are 410px wide (a third of 1280) where they were 402.
+The 1280px page frame tried earlier the same day was rolled back at KC's request: the hero, its photo's bleed to the window edge, the cards, the newsletter band and the footer are exactly as they were at every width. One rule remains (`public/v2.css`): from 1440px up the header's logo and navigation come in from the window's edges to the bounds of the full-width sections, so the logo sits above the section headings and the navigation above the section links. The header's background and rule still span the window. Below 1440px the header is unchanged.
