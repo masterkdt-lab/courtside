@@ -1,4 +1,4 @@
-// tests/api.studio.test.js — api/studio.js (Courtside Studio's server routes) with Supabase stood in by a fake
+// tests/api.studio.test.js — lib/studio.js (Courtside Studio's server routes) with Supabase stood in by a fake
 // fetch and the mailer in its log mode (lib/email.js sentLog). The database's own rules for these calls are
 // tested for real in tests/supabase.rls.test.js.
 
@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { GET, POST, _setFetch, CHECKLIST } from '../api/studio.js';
+import { GET, POST, _setFetch, CHECKLIST } from '../lib/studio.js';
 import { _resetSentLog, sentLog } from '../lib/email.js';
 import { _reset as resetLimits } from '../lib/ratelimit.js';
 import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL, TEAM_EMAIL } from '../lib/studio-config.js';
@@ -50,17 +50,25 @@ test('the server and the browser name the same Supabase project, and neither hol
   assert.ok(pub.includes(`url: '${SUPABASE_URL}'`));
   assert.ok(pub.includes(`anonKey: '${SUPABASE_PUBLISHABLE_KEY}'`));
   assert.match(SUPABASE_PUBLISHABLE_KEY, /^sb_publishable_/);
-  for (const f of ['api/studio.js', 'lib/studio-config.js', 'lib/email-studio.js']) assert.ok(!/sb_secret_|service_role/.test(fs.readFileSync(path.join(ROOT, f), 'utf8')), f);
+  for (const f of ['lib/studio.js', 'lib/studio-config.js', 'lib/email-studio.js', 'api/lineup.js']) assert.ok(!/sb_secret_|service_role/.test(fs.readFileSync(path.join(ROOT, f), 'utf8')), f);
 });
 
-test('existing routes are untouched: api/studio.js is the only new function and imports nothing from the Sheet store', () => {
-  const src = fs.readFileSync(path.join(ROOT, 'api', 'studio.js'), 'utf8');
+test('existing routes keep working: Studio rides on api/lineup.js by rewrite, the function count stays at eleven, and nothing imports the Sheet store', async () => {
+  const src = fs.readFileSync(path.join(ROOT, 'lib', 'studio.js'), 'utf8');
   assert.ok(!/store\.js|store\.sheets|request-scope|private-groups/.test(src.replace(/^\/\/.*$/gm, '')));
-  assert.equal(fs.readdirSync(path.join(ROOT, 'api')).filter((f) => f.endsWith('.js')).length, 12, 'twelve functions: the Hobby limit');
+  assert.equal(fs.readdirSync(path.join(ROOT, 'api')).filter((f) => f.endsWith('.js')).length, 11, 'eleven route files + the middleware = the Hobby plan’s twelve');
   const vercel = JSON.parse(fs.readFileSync(path.join(ROOT, 'vercel.json'), 'utf8'));
   assert.deepEqual(vercel.rewrites.slice(0, 2), [{ source: '/api/private-groups', destination: '/api/lineup' }, { source: '/api/private-groups-reminders', destination: '/api/lineup' }]);
+  for (const source of ['/api/private-inquiry', '/api/private-inquiry-followups', '/api/studio-notify']) assert.ok(vercel.rewrites.some((r) => r.source === source && r.destination === '/api/lineup'), source);
   assert.deepEqual(vercel.crons[0], { path: '/api/private-groups-reminders', schedule: '0 17 * * *' });
   assert.deepEqual(vercel.crons[1], { path: '/api/private-inquiry-followups', schedule: '30 17 * * *' });
+  // through the real function: a Studio address reaches Studio; the lineup's own address is as it was
+  const lineup = await import('../api/lineup.js');
+  handlers['/rest/v1/rpc/private_inquiry_start'] = () => ({ data: { id: ID, token: TOKEN } });
+  const viaLineup = await lineup.POST(new Request('https://courtsidetravel.co/api/private-inquiry', { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': '10.7.7.7' }, body: JSON.stringify({ step: 1, firstName: 'Ana', email: 'ana@example.com', destination: 'X', website: '' }) }));
+  assert.deepEqual(await viaLineup.json(), { ok: true, id: ID, token: TOKEN });
+  assert.equal((await lineup.GET(new Request('https://courtsidetravel.co/api/private-inquiry-followups'))).status, 401, 'the daily job still needs its secret');
+  assert.equal((await lineup.POST(new Request('https://courtsidetravel.co/api/lineup', { method: 'POST' }))).status, 405, 'POST /api/lineup is still refused');
 });
 
 test('step 1 saves the partial row at once and returns its id and token; no email yet', async () => {

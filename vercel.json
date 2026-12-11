@@ -25,15 +25,15 @@
     },
     {
       "source": "/api/private-inquiry",
-      "destination": "/api/studio"
+      "destination": "/api/lineup"
     },
     {
       "source": "/api/private-inquiry-followups",
-      "destination": "/api/studio"
+      "destination": "/api/lineup"
     },
     {
       "source": "/api/studio-notify",
-      "destination": "/api/studio"
+      "destination": "/api/lineup"
     },
     {
       "source": "/trips/:slug",

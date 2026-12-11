@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { ROOT, startServer, useTempMock } from './helpers.js';
-import { _setFetch } from '../../api/studio.js';
+import { _setFetch } from '../../lib/studio.js';
 
 let playwright = null;
 let sharp = null;

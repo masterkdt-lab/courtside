@@ -1,7 +1,7 @@
 // tests/e2e/studio-public.test.js
 // What visitors see of Courtside Studio: the two-step private-experience modal and the Studio-built trip page at
 // /trips/<slug>. Real browser, the dev server in this process. Supabase is never contacted: the browser's calls
-// are answered here, and the server route's calls (api/studio.js) go to a fake through _setFetch. Emails are read
+// are answered here, and the server route's calls (lib/studio.js) go to a fake through _setFetch. Emails are read
 // from the mailer's log.
 //
 // Run: npm run test:e2e   (needs `npx playwright install chromium`)
@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import { startServer, useTempMock } from './helpers.js';
-import { _setFetch } from '../../api/studio.js';
+import { _setFetch } from '../../lib/studio.js';
 import { _resetSentLog, sentLog } from '../../lib/email.js';
 import { _reset as resetLimits } from '../../lib/ratelimit.js';
 

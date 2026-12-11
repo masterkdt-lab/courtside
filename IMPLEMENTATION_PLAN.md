@@ -207,7 +207,7 @@ Supersedes the row details in section 12 where they differ.
 
 ## 14. Courtside Studio (KC, 2026-12-10) — branch `feat/courtside-studio`
 
-**Guardrail kept.** No existing file in `api/` or `lib/` was edited. `/spain`, `/private-groups`, the Sheet store (`lib/store.js`) and the mailer (`lib/email.js`) are as they were; the new server code only calls `sendEmail`. `vercel.json` gained rewrites and one cron; the existing rewrites and cron are unchanged. New: `api/studio.js` (the 12th function, the Hobby limit), `lib/studio-config.js`, `lib/email-studio.js`.
+**Guardrail.** `/spain`, `/private-groups`, the Sheet store (`lib/store.js`) and the mailer (`lib/email.js`) are as they were; the new server code only calls `sendEmail`. One existing route file changed, by four added lines: `api/lineup.js` now also hands three Studio addresses to `lib/studio.js`, exactly as it already hands `/api/private-groups` to `lib/private-groups.js`. That is forced by the Hobby plan: it allows 12 functions and the middleware counts as one, so a twelfth route file fails to deploy (the first Studio build did). `vercel.json` gained rewrites and one cron; the existing ones are unchanged. New files: `lib/studio.js`, `lib/studio-config.js`, `lib/email-studio.js`.
 
 **Database** (`supabase/migrations/20261211010000_studio.sql`, applied):
 - `trips.stage` (`teaser` / `in_progress` / `live` / `archived`) drives the card through a trigger: live template trips link to `/trips/<slug>` with the host's badge; everything else is Coming Soon; archived is hidden from visitors. Also `page_kind` (`custom` for the hand-built Spain page), `host_ref`, `dates_text`, `nights`, `price_per_player`, `fora_estimate`, `max_guests`.
@@ -217,7 +217,7 @@ Supersedes the row details in section 12 where they differ.
 - `server_tokens` + `private_followups_due` / `private_followup_sent`: what the daily job is allowed to do, and nothing else.
 - `trip_interest.kind` (`interest` / `request`).
 
-**Server** (`api/studio.js`):
+**Server** (`lib/studio.js`, reached through `api/lineup.js`):
 - `POST /api/private-inquiry` step 1 and step 2; step 2 sends the team email (`[Tier A] Private Trip Inquiry — Name (Destination · Locked-in)`) and the guest's confirmation.
 - `GET /api/private-inquiry-followups`, daily at 17:30 UTC (Vercel Hobby crons are daily, production only): the 48-hour note, for finished inquiries still New, once each. So it lands 48–72 hours after the inquiry.
 - `POST /api/studio-notify`: "created" and "live" emails to team@courtsidetravel.co, after asking the database whether the caller is an admin.

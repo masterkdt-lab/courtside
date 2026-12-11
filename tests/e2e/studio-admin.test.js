@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import { startServer, useTempMock } from './helpers.js';
-import { _setFetch } from '../../api/studio.js';
+import { _setFetch } from '../../lib/studio.js';
 import { _resetSentLog, sentLog } from '../../lib/email.js';
 import { _reset as resetLimits } from '../../lib/ratelimit.js';
 
@@ -51,7 +51,7 @@ function freshDb() {
     media: [{ id: 'm1', url: '/assets/court.jpg', path: null, alt: 'A clay court', tags: ['Tennis'] }, { id: 'm2', url: '/assets/spain.jpg', path: null, alt: 'Old town', tags: ['City', 'Coast'] }] };
 }
 
-// The server route (api/studio.js) asks Supabase too: answer from the same rows.
+// The server route (lib/studio.js) asks Supabase too: answer from the same rows.
 function fakeServerSupabase() {
   const adminToken = sessionFor('admin').access_token;
   _setFetch(async (url, init = {}) => {
