@@ -503,7 +503,7 @@ describe('trip cards from Supabase and homepage Edit Mode', { skip: playwright ?
     assert.ok(st.oneLine, 'nothing wraps');
     // The homepage's three-column grid gave each card (row width - two 25px gaps) / 3. The row keeps that width.
     const col = Math.round((st.rowW - 50) / 3);
-    assert.equal(col, 402, 'the column width the homepage grid had at 1440px');
+    assert.equal(col, 410, 'a third of the 1280px frame at 1440px (it was 402 before the wide-screen frame, 2026-12-11)');
     assert.ok(st.widths.every((w) => w === col), `each card is a grid column wide (${st.widths} vs ${col})`);
     assert.equal(st.overflowX, 'auto');
     assert.match(st.snap, /^x /);
@@ -578,6 +578,31 @@ describe('trip cards from Supabase and homepage Edit Mode', { skip: playwright ?
         await page.evaluate(() => document.querySelector('[data-trips-row]').scrollTo({ left: 99999, behavior: 'instant' }));
         await page.waitForFunction((x) => Math.abs(document.querySelector('[data-trips-row]').lastElementChild.getBoundingClientRect().left - x) <= 2, st.contentLeft);
       }
+    }
+  });
+
+  test('wide screens share one 1280px frame: header, hero, section, first card, newsletter and footer line up; below 1360px nothing moved', async () => {
+    const edges = (page) => page.evaluate(() => { const L = (sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right)]; };
+      return { logo: L('header .logo')[0], nav: L('header .nav')[1], hero: L('.hero-copy h1')[0], photo: L('.hero-photo')[1], heading: L('[data-trips-section] h2')[0], headRight: L('[data-trips-section] .sectiontop')[1], card: L('[data-trips-row] .card')[0], news: L('.newsletter'), footL: L('.foot .logo')[0], footR: L('.foot .footlinks')[1], overflow: document.documentElement.scrollWidth - innerWidth, headerLine: Math.round(document.querySelector('header').getBoundingClientRect().width), headerBorder: getComputedStyle(document.querySelector('header')).borderBottomWidth }; });
+    for (const w of [1440, 1512, 1920, 2560]) {
+      const { page } = await open({ viewport: { width: w, height: 900 } });
+      const e = await edges(page);
+      const left = (w - 1280) / 2, right = left + 1280;
+      assert.deepEqual({ logo: e.logo, hero: e.hero, heading: e.heading, card: e.card, news: e.news[0], foot: e.footL }, { logo: left, hero: left, heading: left, card: left, news: left, foot: left }, `${w}: one left edge, ${left}px in`);
+      assert.deepEqual({ nav: e.nav, photo: e.photo, head: e.headRight, news: e.news[1], foot: e.footR }, { nav: right, photo: right, head: right, news: right, foot: right }, `${w}: one right edge`);
+      assert.deepEqual({ overflow: e.overflow, line: e.headerLine, border: e.headerBorder }, { overflow: 0, line: w, border: '1px' }, `${w}: no sideways scroll; the header’s rule still spans the window`);
+    }
+    // between 1360px and about 1420px the frame is still narrower than 1280: 5vw gutters, everything aligned
+    const mid = await open({ viewport: { width: 1360, height: 800 } });
+    const m = await edges(mid.page);
+    assert.deepEqual({ logo: m.logo, hero: m.hero, heading: m.heading, card: m.card, nav: m.nav, photo: m.photo, overflow: m.overflow }, { logo: 68, hero: 68, heading: 68, card: 68, nav: 1292, photo: 1292, overflow: 0 });
+    // a 14-inch laptop at 1280, a tablet and a phone: exactly the numbers from before this change
+    const BEFORE_FRAME = { 1280: { logo: 64, nav: 1216, hero: 90, photo: 1280, heading: 64, card: 64, news: [64, 1216], footL: 64 }, 1024: { logo: 51, nav: 973, hero: 72, photo: 1024, heading: 51, card: 51, news: [51, 973], footL: 51 }, 390: { logo: 20, nav: 371, hero: 23, photo: 390, heading: 23, card: 23, news: [20, 371], footL: 20 } };
+    for (const [w, want] of Object.entries(BEFORE_FRAME)) {
+      const { page } = await open({ viewport: { width: Number(w), height: 800 } });
+      const e = await edges(page);
+      assert.deepEqual({ logo: e.logo, nav: e.nav, hero: e.hero, photo: e.photo, heading: e.heading, card: e.card, news: e.news, footL: e.footL }, want, `${w}px is unchanged`);
+      assert.equal(e.overflow, 0);
     }
   });
 

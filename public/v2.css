@@ -295,3 +295,19 @@ dialog.pm::backdrop{background:#302c24a6}
 [data-trip-page] .facts span{display:block}
 /* …and an itinerary row's description is a span too: it reads as the row's own text, not as the small rust day label. */
 [data-trip-page] .day .tp-daytext{font-size:inherit;letter-spacing:normal;color:inherit}
+
+/* Wide screens (2026-12-11): one 1280px frame. From 1360px up, the header, the hero, the full-width sections, the
+   trip row, the newsletter band and the footer all take the same side gutter: 5vw until the frame reaches 1280px
+   (at about 1420px wide), then whatever centres a 1280px frame. So the logo, the hero copy, the section headings
+   and the first card share a left edge, and the navigation, the hero photo and the section links share a right
+   one. Backgrounds and the header's rule still run the full width. Below 1360px nothing here applies. */
+@media(min-width:1360px){
+  :root{--frame-gutter:max(5vw,calc((100vw - 1280px)/2))}
+  header,.foot{padding-left:var(--frame-gutter);padding-right:var(--frame-gutter)}
+  .wrap.wide{max-width:none;padding-left:var(--frame-gutter);padding-right:var(--frame-gutter)}
+  .hero{max-width:none;margin-left:var(--frame-gutter);margin-right:var(--frame-gutter)}
+  .hero-copy{padding-left:0}
+  .newsletter{margin-left:var(--frame-gutter);margin-right:var(--frame-gutter)}
+  .trip-row{--inset:var(--frame-gutter)}
+}
+
