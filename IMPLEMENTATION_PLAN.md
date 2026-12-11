@@ -143,7 +143,7 @@ No new Vercel function, no new env var on Vercel.
   - `inquiry_url` and `image_url` are checked by the table (no `javascript:`, `http:`, `//host` or quote characters), so a bad link is refused even from an admin.
   - `updated_by` is set by the database from the signed-in user.
   - Table privileges are granted explicitly; no client has any write privilege on `profiles`.
-- `supabase/seed.sql` (the three cards, re-runnable) and `supabase/roles.sql` (promote by email, after invitations).
+- `supabase/seed.sql` (the three cards, re-runnable) and `supabase/assign-roles.sql` (promote by email, after invitations).
 - `public/admin.html`, `public/cms/admin.js`, `public/cms/auth.js`, `public/cms/supabase-config.js` (empty until the project exists; while empty the CMS is off and nothing changes for visitors), `public/cms/vendor/supabase-2.119.2.js` (pinned).
 - `/admin` is noindex and linked from nowhere. It is deliberately **not** listed in robots.txt, which would advertise the address.
 - Accounts are created by invitation: each person sets their own password from the email link. Nobody else ever handles it.

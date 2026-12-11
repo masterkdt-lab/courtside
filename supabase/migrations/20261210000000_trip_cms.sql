@@ -21,7 +21,7 @@ create table public.profiles (
 );
 
 -- A profile row appears with every new auth user, always as 'guest'. Roles are raised by SQL only
--- (supabase/roles.sql); no client can write this table.
+-- (supabase/assign-roles.sql); no client can write this table.
 create function public.handle_new_user() returns trigger
   language plpgsql security definer set search_path = public as $$
 begin

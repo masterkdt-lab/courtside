@@ -15,6 +15,7 @@ try { playwright = await import('playwright'); } catch { playwright = null; }
 
 const FAKE = 'https://cms.example.test';
 const CONFIG = `window.COURTSIDE_SUPABASE = { url: '${FAKE}', anonKey: 'anon-key-for-tests-0123456789' };`;
+const EMPTY_CONFIG = `window.COURTSIDE_SUPABASE = { url: '', anonKey: '' };`;
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
 const USERS = {
   'kasey@example.test': { id: '00000000-0000-0000-0000-00000000000a', password: 'correct horse battery', role: 'admin' },
@@ -31,7 +32,7 @@ let srv;
 let browser;
 const contexts = new Set();
 
-// configured:false serves the real (empty) config file. Returns the page and what it sent to the fake project.
+// configured:false serves an empty config (the CMS switched off). Returns the page and what it sent to the fake project.
 async function open({ configured = true, hash = '' } = {}) {
   const context = await browser.newContext({ baseURL: srv.base, viewport: { width: 1280, height: 800 } });
   contexts.add(context);
@@ -62,7 +63,7 @@ async function open({ configured = true, hash = '' } = {}) {
     }
     return json(404, { message: 'not stubbed' });
   });
-  if (configured) await context.route('**/cms/supabase-config.js', (route) => route.fulfill({ status: 200, contentType: 'text/javascript', body: CONFIG }));
+  await context.route('**/cms/supabase-config.js', (route) => route.fulfill({ status: 200, contentType: 'text/javascript', body: configured ? CONFIG : EMPTY_CONFIG }));
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
@@ -99,9 +100,10 @@ describe('/admin (trip CMS sign-in)', { skip: playwright ? false : 'playwright i
     }
   });
 
-  test('the config in the repository holds no service-role key, and until it is filled in the page says sign-in is not set up', async () => {
+  test('the config in the repository holds only a publishable key, and with an empty config the page says sign-in is not set up', async () => {
     const cfg = (await http(srv.base, '/cms/supabase-config.js')).text;
-    assert.ok(!/service_role|sb_secret_/i.test(cfg));
+    assert.ok(!/service_role|sb_secret_|eyJ[A-Za-z0-9_-]{10,}/i.test(cfg), 'no secret or legacy JWT key');
+    assert.match(cfg, /anonKey: '(sb_publishable_[A-Za-z0-9_-]+)?'/);
     const { page, calls, errors } = await open({ configured: false });
     await page.waitForSelector('#view-off:not([hidden])');
     assert.deepEqual(await visible(page), ['view-off']);
