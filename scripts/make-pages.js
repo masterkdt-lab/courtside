@@ -216,7 +216,7 @@ export function renderPrivacy(template, current) {
   html = swap(html, /<div id="overlay"><\/div><div id="live" role="status" aria-live="polite"><\/div>/, '', 'overlay + live region');
   html = swap(
     html,
-    /<script src="\/analytics\.js"><\/script><script src="\/pages\.js"><\/script><script src="\/app\.js"><\/script>/,
+    /<script src="\/analytics\.js"><\/script><script src="\/cms\/supabase-config\.js"><\/script><script src="\/cms\/auth\.js"><\/script><script src="\/cms\/trips\.js"><\/script><script src="\/pages\.js"><\/script><script src="\/app\.js"><\/script>/,
     '<script>function toggleNav(){var m=document.getElementById(\'mobilenav\'),open=m.hidden;m.hidden=!open;document.getElementById(\'navtoggle\').setAttribute(\'aria-expanded\',String(open))}</script><script src="/analytics.js"></script>',
     'SPA scripts',
   );

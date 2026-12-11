@@ -50,7 +50,7 @@ test('each public page has its own title, description, canonical, og/twitter tag
     assert.equal(meta(html, 'robots'), page.robots || (page.path === '/invite' ? 'noindex,nofollow' : 'index,follow,max-image-preview:large'));
     // Asset and script paths are absolute, so the nested pages (/trips/spanish-offseason) load them.
     assert.doesNotMatch(html, /(src|href)="(?!\/|https:|#|mailto:)/, `${page.path}: relative URLs`);
-    assert.match(html, /<script src="\/analytics\.js"><\/script><script src="\/pages\.js"><\/script><script src="\/app\.js"><\/script>/);
+    assert.match(html, /<script src="\/analytics\.js"><\/script><script src="\/cms\/supabase-config\.js"><\/script><script src="\/cms\/auth\.js"><\/script><script src="\/cms\/trips\.js"><\/script><script src="\/pages\.js"><\/script><script src="\/app\.js"><\/script>/);
     assert.doesNotMatch(html, /https?:\/\/(?!courtsidetravel\.co|schema\.org)/, `${page.path}: no external URLs`);
   }
   assert.equal(titles.size, PAGES.length + 1, 'titles are distinct');
@@ -132,7 +132,8 @@ test('public copy: no concept, prototype or verification wording on the public v
   const pages = read('pages.js');
   assert.doesNotMatch(pages, /concept|prototype|walkthrough|illustrative|\bsample\b|\bdemo\b|unconfirmed|verified before/i);
   assert.match(pages, /<h2>Hi, I'm Katie!<\/h2><p>Tennis pro, podcast host/);
-  assert.match(pages, /COMING SOON/);
+  assert.match(read('cms/trips.js'), /COMING SOON/); // the trip cards moved to the one renderer (trip CMS)
+  assert.doesNotMatch(read('cms/trips.js').replace(/^\s*\/\/.*$/gm, ''), /concept|prototype|walkthrough|illustrative|\bsample\b|\bdemo\b|unconfirmed|verified before/i);
   assert.match(pages, /Payment and cancellation terms are coming soon, and you’ll see them before any commitment\./);
   assert.match(read('app.js'), /More journeys coming soon\./);
   for (const page of PAGES) assert.doesNotMatch(read(page.file).match(/<noscript>[\s\S]*<\/noscript>/)[0], /concept|prototype|walkthrough|illustrative|sample|demo/i, page.path);

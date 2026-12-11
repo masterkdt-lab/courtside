@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { after, before, beforeEach, describe, test } from 'node:test';
-import { NOINDEX, ROOT, editMock, freshIp, http, readMock, resetMock, startServer, useTempMock } from './helpers.js';
+import { NOINDEX, ROOT, editMock, freshIp, http, readMock, resetMock, startServer, useTempMock, cmsOff } from './helpers.js';
 
 let playwright = null;
 try {
@@ -40,6 +40,7 @@ const contexts = new Set();
 // non-2xx API answers a test provokes on purpose are kept apart in page.resourceErrors()).
 async function open({ viewport = DESKTOP, ip = freshIp(), gated = false, demo = true } = {}) {
   const context = await browser.newContext({ baseURL: srv.base, viewport, extraHTTPHeaders: { 'x-forwarded-for': ip } });
+  await cmsOff(context);
   if (!gated) await context.addInitScript(() => { try { localStorage.setItem('courtside-gate', 'iminvited'); } catch {} });
   // Soft launch (2026-11-23): the old request, group, proposal and payment screens are hidden from guests and stay
   // reachable behind the demo flag, which is how these suites keep testing them.

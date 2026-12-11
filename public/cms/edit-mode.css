@@ -1,0 +1,91 @@
+/* public/cms/edit-mode.css — Edit Mode for the homepage trip cards. Loaded only for a signed-in browser
+   (public/cms/trips.js); nothing here applies until an admin switches Edit Mode on (body.cms-edit), except the
+   toolbar itself. The card's own look is never restyled: the tools sit on top of it. */
+.cms-bar{position:fixed;left:18px;bottom:18px;z-index:140;display:flex;align-items:center;gap:14px;padding:9px 10px 9px 14px;background:#fffdf8;border:1px solid var(--line);border-radius:999px;box-shadow:0 6px 24px #0000001f;font:500 12px/1 'DM Sans',Arial,sans-serif;color:var(--ink)}
+.cms-bar[hidden]{display:none}
+.cms-switch{display:flex;align-items:center;gap:9px;margin:0;font-size:12px;font-weight:500;cursor:pointer;user-select:none}
+.cms-switch input{position:absolute;opacity:0;width:1px;height:1px}
+.cms-track{position:relative;width:34px;height:20px;border-radius:999px;background:#cfccc2;transition:background .15s}
+.cms-track::after{content:'';position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 2px #0003;transition:transform .15s}
+.cms-switch input:checked+.cms-track{background:var(--green)}
+.cms-switch input:checked+.cms-track::after{transform:translateX(14px)}
+.cms-switch input:focus-visible+.cms-track{outline:2px solid var(--green);outline-offset:2px}
+.cms-bar-msg{font-weight:400;color:var(--muted);max-width:46vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cms-bar-msg:empty{display:none}
+.cms-logout{font:inherit;padding:8px 13px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--ink);cursor:pointer}
+.cms-logout:hover{background:var(--pale)}
+.cms-bar button:focus-visible,.cms-tools button:focus-visible,.cms-add:focus-visible,.cms-dialog button:focus-visible,.cms-dialog input:focus-visible,.cms-dialog textarea:focus-visible,.cms-drop:focus-visible,.cms-dialog summary:focus-visible{outline:2px solid var(--green);outline-offset:2px}
+
+/* Tools on each card (Edit Mode on) */
+body.cms-edit [data-trips] .card{position:relative}
+.cms-tools{position:absolute;top:12px;right:12px;z-index:3;display:flex;gap:6px;opacity:0;transition:opacity .12s}
+body.cms-edit .card:hover .cms-tools,body.cms-edit .card:focus-within .cms-tools{opacity:1}
+@media (hover:none){.cms-tools{opacity:1}}
+.cms-tools button{width:36px;height:36px;display:grid;place-items:center;padding:0;border-radius:4px;border:1px solid var(--line);background:#fffdf8;color:var(--ink);cursor:pointer;box-shadow:0 2px 8px #0000002e}
+.cms-tools button:hover{background:#fff}
+.cms-tools .cms-del-btn{color:#b3261e;border-color:#e6c4c0}
+.cms-tools .cms-del-btn:hover{background:#b3261e;color:#fff;border-color:#b3261e}
+.cms-tools svg{width:17px;height:17px;display:block}
+
+/* The "+" tile: a card-sized dashed outline at the end of the grid */
+.cms-add{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;min-height:430px;width:100%;padding:20px;box-sizing:border-box;border:1.5px dashed #b9b5a8;border-radius:4px;background:transparent;color:var(--muted);font:500 13px 'DM Sans',Arial,sans-serif;cursor:pointer;transition:border-color .15s,color .15s,background .15s}
+.cms-add:hover{border-color:var(--green);color:var(--green);background:#fffdf8}
+.cms-add .cms-plus{width:52px;height:52px;border-radius:50%;border:1.5px solid currentColor;display:grid;place-items:center;font-size:28px;font-weight:300;line-height:1}
+
+/* Dialogs */
+.cms-dialog{width:min(1040px,calc(100vw - 28px));max-height:calc(100dvh - 28px);padding:0;border:1px solid var(--line);border-radius:6px;background:var(--paper);color:var(--ink);box-shadow:0 24px 80px #00000040;font:15px/1.5 'DM Sans',Arial,sans-serif;overflow:hidden}
+.cms-dialog::backdrop{background:#302c2499}
+.cms-dialog[open]{display:flex;flex-direction:column}
+.cms-form{display:flex;flex-direction:column;min-height:0;flex:1;margin:0}
+.cms-head{display:flex;align-items:center;justify-content:space-between;padding:18px 24px;border-bottom:1px solid var(--line)}
+.cms-head h2{margin:0;font-family:'Playfair Display',Georgia,serif;font-weight:400;font-size:25px;letter-spacing:-.3px;line-height:1.2}
+.cms-x{width:34px;height:34px;border:0;background:transparent;font-size:24px;line-height:1;color:var(--muted);cursor:pointer;border-radius:4px}
+.cms-x:hover{background:var(--pale);color:var(--ink)}
+.cms-cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0;min-height:0;flex:1;overflow:hidden}
+.cms-fields{padding:8px 24px 24px;overflow:auto;min-height:0}
+.cms-preview-col{padding:20px 24px 24px;background:#efece3;border-left:1px solid var(--line);overflow:auto;min-height:0;display:flex;flex-direction:column;align-items:center}
+.cms-dialog label{display:block;margin:16px 0 6px;font-size:12px;font-weight:500}
+.cms-dialog label small{font-weight:400;color:var(--muted)}
+.cms-dialog input[type=text],.cms-dialog input[type=url],.cms-dialog textarea{display:block;width:100%;box-sizing:border-box;font:inherit;font-size:15px;padding:10px 12px;border:1px solid var(--line);border-radius:3px;background:#fff;color:var(--ink)}
+.cms-dialog textarea{resize:vertical;min-height:66px;line-height:1.45}
+.cms-dialog [aria-invalid=true]{border-color:#b3261e}
+.cms-check{display:flex!important;align-items:center;gap:9px;font-weight:400!important;font-size:13px!important;cursor:pointer}
+.cms-check input{width:16px;height:16px;accent-color:var(--green)}
+.cms-drop{margin-top:16px;display:flex;align-items:center;gap:14px;padding:14px;border:1.5px dashed #b9b5a8;border-radius:4px;background:#fffdf8;cursor:pointer;font-size:13px;color:var(--muted)}
+.cms-drop.over{border-color:var(--green);background:#fff}
+.cms-drop strong{display:block;color:var(--ink);font-weight:500}
+.cms-thumb{flex:none;width:64px;height:48px;border-radius:3px;background:var(--pale) center/cover no-repeat}
+.cms-file-note{margin:6px 0 0;font-size:12px;color:var(--muted);min-height:18px}
+.cms-file-note.error{color:#b3261e}
+.cms-dialog details{margin-top:18px;border-top:1px solid var(--line);padding-top:4px}
+.cms-dialog summary{padding:10px 0 2px;font-size:12px;font-weight:500;cursor:pointer;color:var(--green)}
+.cms-preview-head{width:100%;display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;font-size:10px;letter-spacing:2px;text-transform:uppercase;font-weight:700;color:var(--green)}
+.cms-sizes{display:flex;border:1px solid var(--line);border-radius:999px;overflow:hidden;background:#fffdf8}
+.cms-sizes button{font:500 11px 'DM Sans',Arial,sans-serif;letter-spacing:0;text-transform:none;padding:6px 12px;border:0;background:transparent;color:var(--muted);cursor:pointer}
+.cms-sizes button[aria-pressed=true]{background:var(--green);color:#fff}
+.cms-preview{max-width:100%}
+.cms-preview.phone .card-image{height:260px}
+.cms-preview .card-image:empty,.cms-preview .card-image:not(:has(img)){background:var(--pale)}
+.cms-hint{margin:14px 0 0;font-size:12px;color:var(--muted);text-align:center}
+.cms-foot{display:flex;align-items:center;justify-content:flex-end;gap:10px;padding:14px 24px;border-top:1px solid var(--line);background:#fffdf8}
+.cms-error{margin-right:auto;font-size:13px;color:#b3261e}
+.cms-btn{font:500 14px 'DM Sans',Arial,sans-serif;padding:11px 18px;border-radius:3px;border:1px solid var(--green);background:var(--green);color:#fff;cursor:pointer}
+.cms-btn.ghost{background:transparent;color:var(--ink);border-color:var(--line)}
+.cms-btn.danger{background:#b3261e;border-color:#b3261e}
+.cms-btn[disabled]{opacity:.6;cursor:progress}
+.cms-confirm{width:min(440px,calc(100vw - 28px))}
+.cms-confirm .cms-body{padding:22px 24px 6px}
+.cms-confirm .cms-body p{margin:0 0 8px;font-size:14px;color:var(--muted)}
+.cms-confirm .cms-body strong{display:block;font-family:'Playfair Display',Georgia,serif;font-weight:400;font-size:23px;line-height:1.25;color:var(--ink);margin-bottom:8px}
+@media(max-width:800px){
+  .cms-cols{display:flex;flex-direction:column;overflow:auto}
+  .cms-fields,.cms-preview-col{overflow:visible;flex:none;min-height:auto}
+  .cms-fields{padding:4px 16px 20px}
+  .cms-preview-col{order:-1;border-left:0;border-bottom:1px solid var(--line);padding:16px 5px 18px}
+  .cms-preview-head{padding:0 11px;box-sizing:border-box}
+  .cms-head{padding:14px 16px}
+  .cms-foot{padding:12px 16px}
+  .cms-sizes{display:none}
+  .cms-add{min-height:220px}
+  .cms-bar{left:10px;bottom:10px}
+}

@@ -183,3 +183,11 @@ export function tamper(cookiePair) {
   const last = cookiePair[cookiePair.length - 1];
   return cookiePair.slice(0, -1) + (last === 'A' ? 'B' : 'A');
 }
+
+// The trip CMS (public/cms/) switched off for a browser context: the config file is served empty, so the cards
+// come from the copy built into the site and nothing is requested from Supabase. The suites that are about
+// everything else use this; tests/e2e/trip-cms.test.js and admin.test.js serve a stand-in project instead.
+export const CMS_OFF_CONFIG = "window.COURTSIDE_SUPABASE = { url: '', anonKey: '' };";
+export async function cmsOff(context) {
+  await context.route('**/cms/supabase-config.js', (route) => route.fulfill({ status: 200, contentType: 'text/javascript', body: CMS_OFF_CONFIG }));
+}

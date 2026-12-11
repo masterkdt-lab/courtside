@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { after, before, beforeEach, describe, test } from 'node:test';
-import { NOINDEX, ROOT, freshIp, http, readMock, resetMock, sentEmails, startServer, useTempMock } from './helpers.js';
+import { NOINDEX, ROOT, freshIp, http, readMock, resetMock, sentEmails, startServer, useTempMock, cmsOff } from './helpers.js';
 import { PAGES } from '../../scripts/make-pages.js';
 
 let playwright = null;
@@ -32,6 +32,7 @@ const contexts = new Set();
 
 async function open({ viewport = DESKTOP, ip = freshIp(), gaId = '', gated = false } = {}) {
   const context = await browser.newContext({ baseURL: srv.base, viewport, extraHTTPHeaders: { 'x-forwarded-for': ip } });
+  await cmsOff(context);
   if (!gated) await context.addInitScript(() => { try { localStorage.setItem('courtside-gate', 'iminvited'); } catch {} });
   contexts.add(context);
   const external = [];

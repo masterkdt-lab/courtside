@@ -133,3 +133,5 @@ html.cs-popup-open{overflow:hidden}
 .pg-actions{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-top:4px}
 .pg-actions .btn{margin-left:auto;min-width:220px}
 @media(max-width:800px){.pg-actions .btn{min-width:0;flex:1}}
+/* Trip CMS (public/cms/trips.js): a first-time visitor's cards keep their space but stay unseen until the list is confirmed. */
+[data-trips-pending]{visibility:hidden}
