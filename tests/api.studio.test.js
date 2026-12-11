@@ -11,7 +11,7 @@ import { GET, POST, _setFetch, CHECKLIST } from '../lib/studio.js';
 import { _resetSentLog, sentLog } from '../lib/email.js';
 import { _reset as resetLimits } from '../lib/ratelimit.js';
 import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL, TEAM_EMAIL } from '../lib/studio-config.js';
-import { privateInquiryFollowup, privateInquiryGuest, privateInquiryTeam, tripMilestone, tripRequestGuest, tripRequestTeam } from '../lib/email-studio.js';
+import { CHANGE_REQUEST_TO, changeRequestEmail, clubInquiryTeam, detailsLink, privateInquiryFollowup, privateInquiryGuest, privateInquiryTeam, tripMilestone, tripRequestGuest, tripRequestTeam } from '../lib/email-studio.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ID = '11111111-1111-4111-8111-111111111111';
@@ -71,13 +71,18 @@ test('existing routes keep working: Studio rides on api/lineup.js by rewrite, th
   assert.equal((await lineup.POST(new Request('https://courtsidetravel.co/api/lineup', { method: 'POST' }))).status, 405, 'POST /api/lineup is still refused');
 });
 
-test('step 1 saves the partial row at once and returns its id and token; no email yet', async () => {
+test('step 1 is the whole inquiry: saved at once, the team is told and the guest is welcomed', async () => {
   handlers['/rest/v1/rpc/private_inquiry_start'] = () => ({ data: { id: ID, token: TOKEN } });
   const res = await post('/api/private-inquiry', { step: 1, firstName: '  Ana ', email: ' Ana@Example.com ', destination: ' Patagonia ', source: 'home-card', website: '' });
   assert.equal(res.status, 200);
   assert.deepEqual(await res.json(), { ok: true, id: ID, token: TOKEN });
   assert.deepEqual(calls, [{ path: '/rest/v1/rpc/private_inquiry_start', query: '', body: { p_first_name: 'Ana', p_email: 'ana@example.com', p_destination: 'Patagonia', p_source: 'home-card' }, bearer: SUPABASE_PUBLISHABLE_KEY, apikey: SUPABASE_PUBLISHABLE_KEY }]);
-  assert.equal(sentLog.length, 0);
+  assert.deepEqual(sentLog.map((m) => m.subject).sort(), ['Welcome to Club Courtside, Ana', '[New] Club Courtside Inquiry — Ana (Patagonia)']);
+  const team = sentLog.find((m) => String(m.to).includes(TEAM_EMAIL));
+  const guest = sentLog.find((m) => String(m.to).includes('ana@example.com'));
+  assert.match(team.text, /Where: Patagonia[\s\S]*have not added the extra details/);
+  assert.match(guest.text, /We take on a limited number each year/);
+  assert.equal(clubInquiryTeam({ first_name: 'Ana', email: 'ana@example.com', destination: 'Patagonia' }).replyTo, 'ana@example.com');
 });
 
 test('step 1 refuses bad input with a message per field, and thanks a bot without storing anything', async () => {
@@ -91,40 +96,27 @@ test('step 1 refuses bad input with a message per field, and thanks a bot withou
   assert.equal(calls.length, 0);
 });
 
-test('step 2 completes the row, then emails the team (tier in the subject) and the guest', async () => {
+test('the optional details complete the row; the team gets a second email with the tier; the guest is not emailed again', async () => {
   handlers['/rest/v1/rpc/private_inquiry_complete'] = () => ({ data: ROW });
-  const res = await post('/api/private-inquiry', { step: 2, id: ID, token: TOKEN, continent: 'South America', openToAnywhere: false, is2027: 'yes', groupSize: '7–10', committed: '4+ locked in', note: ' six couples ' });
+  const res = await post('/api/private-inquiry', { step: 2, id: ID, token: TOKEN, is2027: 'yes', groupSize: '7–10', committed: '4+ locked in', note: ' six couples ', continent: 'Europe', openToAnywhere: true });
   assert.deepEqual(await res.json(), { ok: true, tier: 'A' });
-  assert.deepEqual(calls[0].body, { p_id: ID, p_token: TOKEN, p_continent: 'South America', p_open_to_anywhere: false, p_is_2027: 'yes', p_group_size: '7–10', p_committed: '4+ locked in', p_note: 'six couples' });
-  assert.equal(sentLog.length, 2);
-  const team = sentLog.find((m) => String(m.to).includes(TEAM_EMAIL));
-  const guest = sentLog.find((m) => String(m.to).includes('ana@example.com'));
+  assert.deepEqual(calls[0].body, { p_id: ID, p_token: TOKEN, p_is_2027: 'yes', p_group_size: '7–10', p_committed: '4+ locked in', p_note: 'six couples' }, 'no continent is asked for or sent any more');
+  assert.equal(sentLog.length, 1);
+  const team = sentLog[0];
+  assert.ok(String(team.to).includes(TEAM_EMAIL));
   assert.equal(team.subject, '[Tier A] Private Trip Inquiry — Ana (Patagonia · 4+ locked in)');
-  for (const piece of ['Continent: South America', 'For 2027?: Yes', '7–10', '4+ locked in', 'six couples', 'ana@example.com', 'home-card']) assert.ok(team.text.includes(piece), piece);
-  assert.ok(team.html.includes('Continent') && team.html.includes('South America') && team.html.includes('For 2027?'));
+  for (const piece of ['For 2027?: Yes', '7–10', '4+ locked in', 'six couples', 'ana@example.com', 'home-card']) assert.ok(team.text.includes(piece), piece);
   assert.equal(privateInquiryTeam(ROW).replyTo, 'ana@example.com', 'a reply from the team goes straight to the guest');
-  assert.equal(guest.subject, 'We have your note, Ana');
-  assert.match(guest.text, /Jeff and the team are looking at your plans/);
-  assert.ok(!/Tier|locked in/.test(guest.text), 'the guest never sees the scoring');
-});
-
-test('step 2 with “Open to anywhere”: the flag is sent with no continent, and the team email says so; “I don’t know yet” reads as Not sure yet', async () => {
-  handlers['/rest/v1/rpc/private_inquiry_complete'] = (b) => ({ data: { ...ROW, continent: b.p_continent, open_to_anywhere: b.p_open_to_anywhere, is_2027: b.p_is_2027, intent_tier: 'C', committed: 'Just me so far' } });
-  await post('/api/private-inquiry', { step: 2, id: ID, token: TOKEN, continent: 'Europe', openToAnywhere: true, is2027: 'unsure', groupSize: '4–6', committed: 'Just me so far' });
-  assert.deepEqual({ c: calls[0].body.p_continent, o: calls[0].body.p_open_to_anywhere, y: calls[0].body.p_is_2027 }, { c: null, o: true, y: 'unsure' });
-  const team = sentLog.find((m) => String(m.to).includes(TEAM_EMAIL));
-  assert.match(team.text, /Continent: Open to anywhere\nFor 2027\?: Not sure yet/);
-  assert.ok(!/Rough timing/.test(team.text));
+  assert.ok(!/Tier|locked in/.test(privateInquiryGuest(ROW).text), 'the guest never sees the scoring');
 });
 
 test('step 2: bad answers are refused before the database is asked; a wrong token or a finished form gets one answer', async () => {
-  const bad = await post('/api/private-inquiry', { step: 2, id: ID, token: TOKEN, continent: 'Antarctica', is2027: 'maybe', groupSize: '2', committed: 'All' });
+  const bad = await post('/api/private-inquiry', { step: 2, id: ID, token: TOKEN, is2027: 'maybe', groupSize: '2', committed: 'All' });
   assert.equal(bad.status, 400);
-  assert.deepEqual(Object.keys((await bad.json()).errors).sort(), ['committed', 'continent', 'groupSize', 'is2027']);
-  assert.equal((await post('/api/private-inquiry', { step: 2, id: ID, token: TOKEN, is2027: 'no', groupSize: '4–6', committed: 'Just me so far' })).status, 400, 'no continent and not “anywhere”');
+  assert.deepEqual(Object.keys((await bad.json()).errors).sort(), ['committed', 'groupSize', 'is2027']);
   assert.equal(calls.length, 0);
   handlers['/rest/v1/rpc/private_inquiry_complete'] = () => ({ status: 403, data: { code: '42501', message: 'This inquiry cannot be completed.' } });
-  const closed = await post('/api/private-inquiry', { step: 2, id: ID, token: TOKEN, openToAnywhere: true, is2027: 'unsure', groupSize: '4–6', committed: 'Just me so far' });
+  const closed = await post('/api/private-inquiry', { step: 2, id: ID, token: TOKEN, is2027: 'unsure', groupSize: '4–6', committed: 'Just me so far' });
   assert.equal(closed.status, 409);
   assert.equal(sentLog.length, 0);
 });
@@ -137,7 +129,7 @@ test('the modal route is rate limited per visitor', async () => {
   assert.equal(last.status, 429);
 });
 
-test('the daily follow-up: needs the cron secret; without the server token it does nothing; otherwise marks first, then sends once each', async () => {
+test('the daily follow-up: needs the cron secret; without the server token it does nothing; otherwise marks first, then sends the right note once each', async () => {
   delete process.env.CRON_SECRET; delete process.env.STUDIO_SERVER_TOKEN;
   assert.equal((await get('/api/private-inquiry-followups')).status, 401);
   process.env.CRON_SECRET = 'cron-secret';
@@ -146,29 +138,65 @@ test('the daily follow-up: needs the cron secret; without the server token it do
   assert.deepEqual(await idle.json(), { ok: false, reason: 'not_configured', due: 0, sent: 0 });
   assert.equal(calls.length, 0);
   process.env.STUDIO_SERVER_TOKEN = 'a-long-random-server-token-for-tests-0123456789';
-  handlers['/rest/v1/rpc/private_followups_due'] = (b) => ({ data: b.p_token === process.env.STUDIO_SERVER_TOKEN ? [{ id: ID, first_name: 'Ana', email: 'ana@example.com', destination: 'Patagonia' }, { id: TOKEN, first_name: 'Bo', email: 'bo@example.com', destination: 'Kyoto' }] : [] });
-  handlers['/rest/v1/rpc/private_followup_sent'] = (b) => ({ data: b.p_id === ID }); // Bo was marked by someone else first
+  const OTHER = '33333333-3333-4333-8333-333333333333';
+  handlers['/rest/v1/rpc/private_followups_due'] = (b) => ({ data: b.p_token === process.env.STUDIO_SERVER_TOKEN ? [
+    { id: ID, first_name: 'Ana', email: 'ana@example.com', destination: 'Patagonia', has_details: true, token: null },
+    { id: OTHER, first_name: 'Pat', email: 'pat@example.com', destination: 'Oslo', has_details: false, token: TOKEN },
+    { id: TOKEN, first_name: 'Bo', email: 'bo@example.com', destination: 'Kyoto', has_details: false, token: ID },
+  ] : [] });
+  handlers['/rest/v1/rpc/private_followup_sent'] = (b) => ({ data: b.p_id !== TOKEN }); // Bo was marked by someone else first
   const res = await get('/api/private-inquiry-followups', { authorization: 'Bearer cron-secret' });
-  assert.deepEqual(await res.json(), { ok: true, due: 2, sent: 1 });
-  assert.equal(sentLog.length, 1);
-  assert.equal(sentLog[0].subject, 'Still thinking about Patagonia?');
-  assert.match(sentLog[0].text, /keep our bespoke calendar deliberately small: a handful of private weeks each year/);
-  assert.ok(!/2027/.test(sentLog[0].text), 'no year is assumed when the database did not say it was for 2027');
-  assert.match(sentLog[0].text, /fifteen minutes with Jeff/);
+  assert.deepEqual(await res.json(), { ok: true, due: 3, sent: 2 });
+  assert.equal(sentLog.length, 2);
+  const withDetails = sentLog.find((m) => String(m.to).includes('ana@example.com'));
+  const without = sentLog.find((m) => String(m.to).includes('pat@example.com'));
+  // already gave the extra details: thanked for it, told it helps, and no link
+  assert.equal(withDetails.subject, 'Your Club Courtside inquiry: Patagonia');
+  assert.match(withDetails.text, /Thank you for filling out the extra trip information when you first wrote to us/);
+  assert.match(withDetails.text, /gives you more opportunity to be selected/);
+  assert.ok(!/club=|give us a little more information/.test(withDetails.text + withDetails.html), 'no extra-details link');
+  // has not: still under review, with the green link straight to the extra-details view for that inquiry
+  assert.equal(without.subject, 'A little more about Oslo?');
+  assert.match(without.text, /Thank you for your request about Oslo/);
+  assert.match(without.text, /If you have not heard from our staff yet, your inquiry to take part in a private Club Courtside experience is still under review/);
+  const link = `https://courtsidetravel.co/?club=${OTHER}.${TOKEN}`;
+  assert.ok(without.text.includes(`Add a few details: ${link}`));
+  assert.ok(without.html.includes(`<a href="${link}" style="color:#344c3b;font-weight:700;text-decoration:underline;">see if you can give us a little more information</a>`), 'a forest-green link');
+  assert.equal(detailsLink({ id: OTHER, token: TOKEN }), link);
+  assert.ok(!/pat@example\.com|Pat\b/.test(link), 'the link carries no name or email');
+  for (const m of sentLog) assert.ok(!/2027/.test(m.text), 'neither note assumes a year');
   delete process.env.CRON_SECRET; delete process.env.STUDIO_SERVER_TOKEN;
 });
 
-test('the follow-up note names the 2027 calendar only for someone who said the trip is for 2027', () => {
-  const base = { first_name: 'Ana', email: 'ana@example.com', destination: 'Patagonia' };
-  const yes = privateInquiryFollowup({ ...base, is_2027: 'yes' });
-  assert.match(yes.text, /We keep our 2027 bespoke calendar deliberately small/);
-  assert.match(yes.html, /2027 bespoke calendar/);
-  for (const is_2027 of ['no', 'unsure', null, undefined]) {
-    const mail = privateInquiryFollowup({ ...base, is_2027 });
-    assert.ok(!/2027/.test(mail.text) && !/2027/.test(mail.html), `is_2027=${is_2027}: no year`);
-    assert.match(mail.text, /We keep our bespoke calendar deliberately small/);
-    assert.match(mail.text, /fifteen minutes with Jeff/);
-  }
+test('the follow-up note: without a token (or with details) it is the thank-you; with a token it is the “a little more” note', () => {
+  const base = { id: ID, first_name: 'Ana', email: 'ana@example.com', destination: 'Patagonia' };
+  assert.match(privateInquiryFollowup({ ...base, has_details: true, token: null }).html, /Thank you for the extra detail\./);
+  assert.match(privateInquiryFollowup({ ...base, has_details: false, token: null }).text, /extra trip information/, 'no token means no link can be made, so never promise one');
+  const ask = privateInquiryFollowup({ ...base, has_details: false, token: TOKEN });
+  assert.match(ask.html, /Your inquiry is still with us\./);
+  assert.match(ask.text, /improve your chances in the curation process/);
+  assert.equal(ask.replyTo, TEAM_EMAIL);
+});
+
+test('change requests: an admin’s filed request is read back as that admin and emailed to the team and the developer', async () => {
+  const body = { event: 'change', changeId: ID };
+  assert.equal((await post('/api/studio-notify', body)).status, 401);
+  handlers['/rest/v1/rpc/is_admin'] = (b, init) => ({ data: init.headers.authorization === 'Bearer admin-jwt' });
+  assert.equal((await post('/api/studio-notify', body, { authorization: 'Bearer host-jwt' })).status, 403);
+  handlers['/rest/v1/change_requests'] = () => ({ data: [] });
+  assert.equal((await post('/api/studio-notify', body, { authorization: 'Bearer admin-jwt' })).status, 404);
+  assert.equal((await post('/api/studio-notify', { event: 'change', changeId: 'nope' }, { authorization: 'Bearer admin-jwt' })).status, 400);
+  handlers['/rest/v1/change_requests'] = () => ({ data: [{ id: ID, category: 'Photos / Media', context: 'Trip: Geneva in May · Page Builder (/admin/trips/geneva)', description: 'Swap the hero.\nThe lake one is better.', priority: 'Urgent', screenshot_url: 'https://x.supabase.co/storage/v1/object/public/trip-images/change-requests/a.jpg', created_by_email: 'jk@nextwave.bet' }] });
+  const ok = await post('/api/studio-notify', body, { authorization: 'Bearer admin-jwt' });
+  assert.equal(ok.status, 200);
+  assert.equal(calls.at(-1).bearer, 'admin-jwt');
+  const mail = sentLog[0];
+  assert.equal(mail.subject, '[Urgent] Change request — Photos / Media · Trip: Geneva in May · Page Builder (/admin/trips/geneva)');
+  assert.deepEqual(mail.to, ['team@courtsidetravel.co', 'kc@nextwave.bet']);
+  assert.equal(CHANGE_REQUEST_TO, 'team@courtsidetravel.co, kc@nextwave.bet');
+  assert.match(mail.text, /Priority: Urgent\nFrom: jk@nextwave\.bet[\s\S]*Swap the hero\.\nThe lake one is better\.[\s\S]*Screenshot: https:\/\/x\.supabase\.co/);
+  assert.equal(changeRequestEmail({ category: 'Other', description: 'x', priority: 'Whenever' }).subject, 'Change request — Other');
+  assert.ok(!/<script>/.test(changeRequestEmail({ category: 'Other', description: '<script>alert(1)</script>', priority: 'Whenever' }).html));
 });
 
 test('“Request your place”: step 1 saves the partial request; step 2 completes it and emails the team and the guest', async () => {
@@ -245,7 +273,7 @@ test('other addresses and methods are refused', async () => {
 
 test('email templates: every one has a text and an HTML body, escapes what people type, and the checklist has five items', () => {
   const nasty = { ...ROW, first_name: 'Ana <b>', destination: '<script>alert(1)</script>', note: '"quoted" & more' };
-  for (const mail of [privateInquiryTeam(nasty), privateInquiryGuest(nasty), privateInquiryFollowup(nasty), tripMilestone({ event: 'created', trip: { title: '<i>T</i>' }, checklist: CHECKLIST.map((label) => ({ label, done: false })), link: 'https://courtsidetravel.co/admin/trips/t' })]) {
+  for (const mail of [privateInquiryTeam(nasty), clubInquiryTeam(nasty), privateInquiryGuest(nasty), privateInquiryFollowup(nasty), privateInquiryFollowup({ ...nasty, token: TOKEN }), tripMilestone({ event: 'created', trip: { title: '<i>T</i>' }, checklist: CHECKLIST.map((label) => ({ label, done: false })), link: 'https://courtsidetravel.co/admin/trips/t' })]) {
     assert.ok(mail.to && mail.subject && mail.text.length > 40 && mail.html.startsWith('<!doctype html>'));
     assert.ok(!/<script>|<b>|<i>T/.test(mail.html), mail.subject);
   }

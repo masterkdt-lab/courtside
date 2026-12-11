@@ -236,7 +236,13 @@ dialog.pm::backdrop{background:#302c24a6}
 .pm-progress span.on{background:var(--green)}
 .pm-scroll{overflow:auto;min-height:0}
 .pm-step{animation:pm-in .35s ease}
-.pm-step[hidden]{display:none}
+.pm-step[hidden],.pm-top[hidden]{display:none}
+/* Club Courtside: the green link on the welcome view that opens the optional details. */
+.pm-more{font-size:14px;line-height:1.6;color:var(--ink);margin:18px 0 4px;padding:14px 16px;background:#edf0e8;border-radius:3px}
+.pm-green{font:inherit;font-weight:600;color:var(--green);background:none;border:0;padding:0;cursor:pointer;text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1.5px}
+.pm-green:hover{color:#263d2e}
+.pm-green:focus-visible{outline:2px solid var(--green);outline-offset:3px}
+.pm-step[data-view=welcome] .btn.full{display:flex;width:100%;margin-top:20px;cursor:pointer}
 @keyframes pm-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 .pm-photo{height:170px;background:var(--pale)}
 .pm-photo img{width:100%;height:100%;object-fit:cover;object-position:center 35%;display:block}

@@ -349,6 +349,11 @@
         header(); renderPage(); renderOps(); wirePage(); wireOps();
         [].forEach.call(document.querySelectorAll('.st-tabs [data-tab]'), function (b) { b.addEventListener('click', function () { showTab(b.getAttribute('data-tab')); }); });
         $('st-save').addEventListener('click', saveDraftClick);
+        // "Request a Change", already knowing which trip and which tab it is about.
+        $('st-change').addEventListener('click', function () {
+          var tab = document.querySelector('.st-tabs [aria-selected=true]');
+          window.courtsideChangeRequest.open({ client: client, tripId: S.trip.id, context: 'Trip: ' + S.trip.title + ' · ' + (tab ? tab.textContent : 'Studio') + ' (/admin/trips/' + S.trip.slug + ')' });
+        });
         $('st-publish').addEventListener('click', function () {
           var b = $('st-publish'); b.disabled = true; b.textContent = 'Publishing…';
           publish().then(function (ok) { b.textContent = ok ? 'Published' : 'Not published'; setTimeout(function () { b.disabled = false; b.textContent = 'Publish changes'; }, 1400); }, function () { b.disabled = false; b.textContent = 'Publish changes'; pill('Not saved', 'error'); });

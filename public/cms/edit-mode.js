@@ -106,6 +106,8 @@
     try { window.sessionStorage.removeItem(EDIT_KEY); } catch (e) { /* private mode */ }
     document.body.classList.remove('cms-edit');
     if (bar) { bar.remove(); bar = null; }
+    var change = document.querySelector('.cms-change-btn');
+    if (change) change.remove();
     T.paint();
     var old = document.querySelectorAll('.cms-tools, .cms-add');
     for (var i = 0; i < old.length; i++) old[i].remove();
@@ -147,6 +149,37 @@
     }
     return quickAdd;
   }
+  // "Request a Change": a prominent button in the site header on every page, for admins only. The form is
+  // public/cms/change-request.js; it needs the photo helpers in quick-add.js for an optional screenshot.
+  var changeForm = null;
+  function loadChangeForm() {
+    if (window.courtsideChangeRequest) return Promise.resolve(window.courtsideChangeRequest);
+    if (!changeForm) {
+      changeForm = loadQuickAdd().then(function () {
+        return new Promise(function (resolve, reject) {
+          var el = document.createElement('script');
+          el.src = '/cms/change-request.js';
+          el.onload = function () { resolve(window.courtsideChangeRequest); };
+          el.onerror = function () { changeForm = null; reject(new Error('change request')); };
+          document.head.appendChild(el);
+        });
+      });
+    }
+    return changeForm;
+  }
+  function addChangeButton() {
+    var nav = document.querySelector('header .nav') || document.querySelector('header');
+    if (!nav || document.querySelector('.cms-change-btn')) return;
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'cms-change-btn';
+    b.textContent = 'Request a Change';
+    b.addEventListener('click', function () {
+      loadChangeForm().then(function (cr) { cr.open({ client: client }); }, function () { say('The form did not load. Check your connection.'); });
+    });
+    nav.insertBefore(b, nav.querySelector('#navtoggle'));
+  }
+
   function openEditor(trip) {
     loadQuickAdd().then(function (qa) {
       qa.open({ client: client, trip: trip, onSaved: function (saved) { reveal(saved.id); say(saved.isNew ? 'Published as a teaser.' : 'Saved.'); } });
@@ -199,6 +232,7 @@
       client = c;
       c.auth.onAuthStateChange(function (event) { if (event === 'SIGNED_OUT') teardown(); });
       buildBar();
+      addChangeButton();
       try { editing = window.sessionStorage.getItem(EDIT_KEY) === '1'; } catch (e) { editing = false; }
       sync();
       if (editing) T.refresh();

@@ -37,6 +37,7 @@ const sync = (r) => { if (r.page_kind !== 'template') return r; const live = r.s
 let srv;
 let browser;
 let db;
+let PNG; // a real 800×500 image for the optional screenshot
 const contexts = new Set();
 
 function freshDb() {
@@ -54,6 +55,7 @@ function freshDb() {
       { id: 'a1', first_name: 'Ana', email: 'ana@example.com', destination: 'Patagonia', continent: 'South America', open_to_anywhere: false, is_2027: 'yes', group_size: '7–10', committed: '4+ locked in', note: 'Six couples', completion_status: 'complete', intent_tier: 'A', status: 'new', created_at: '2026-12-08T09:00:00Z' },
       { id: 'b1', first_name: 'Bea', email: 'bea@example.com', destination: 'Kyoto', continent: 'Asia', open_to_anywhere: false, is_2027: 'no', group_size: '11+', committed: '2–3 committed', note: '', completion_status: 'complete', intent_tier: 'B', status: 'contacted', created_at: '2026-12-09T09:00:00Z' },
     ],
+    changes: [{ id: 'ch1', category: 'Copy / Page Content', context: 'Homepage (/)', description: 'Change the headline to something warmer.', priority: 'This week', screenshot_url: null, status: 'in_progress', created_by_email: 'jk@example.test', created_at: '2026-12-09T09:00:00Z' }], files: new Map(),
     media: [{ id: 'm1', url: '/assets/court.jpg', path: null, alt: 'A clay court', tags: ['Tennis'] }, { id: 'm2', url: '/assets/spain.jpg', path: null, alt: 'Old town', tags: ['City', 'Coast'] }] };
 }
 
@@ -70,6 +72,7 @@ function fakeServerSupabase() {
     if (u.pathname === '/rest/v1/trips') { const t = db.trips.find((x) => x.id === id); return ok(t ? [{ ...t, host: t.host_ref ? { name: KATIE.name } : null }] : []); }
     if (u.pathname === '/rest/v1/trip_internal') return ok(db.internal.has(id) ? [db.internal.get(id)] : []);
     if (u.pathname === '/rest/v1/trip_page_drafts') return ok(db.drafts.has(id) ? [{ content: db.drafts.get(id) }] : []);
+    if (u.pathname === '/rest/v1/change_requests') { const row = db.changes.find((x) => x.id === id); return ok(row ? [row] : []); }
     if (u.pathname === '/auth/v1/user') return ok({ email: PEOPLE.admin.email });
     return ok({}, 404);
   });
@@ -130,7 +133,17 @@ async function open({ as = 'admin', at = '/admin', viewport = { width: 1440, hei
       if (m === 'PATCH' && row && Object.keys(body).join() === 'status') { row.status = body.status; return json(200, [{ id: row.id, status: row.status }]); }
       return json(403, { code: '42501', message: 'permission denied' });
     }
+    if (p === '/rest/v1/change_requests') {
+      if (!isAdmin) return json(m === 'GET' ? 200 : 403, m === 'GET' ? [] : { code: '42501', message: 'row-level security' });
+      if (m === 'GET') return json(200, [...db.changes].sort((a, b) => b.created_at.localeCompare(a.created_at)));
+      if (m === 'POST') { const row = { id: `99999999-9999-4999-8999-00000000000${db.changes.length}`, screenshot_url: null, status: 'new', created_by_email: PEOPLE.admin.email, created_at: new Date().toISOString(), ...body }; db.changes.push(row); return out([{ id: row.id }]); }
+      const row = db.changes.find((r) => r.id === eq('id'));
+      if (m === 'PATCH' && row && Object.keys(body).join() === 'status') { row.status = body.status; return json(200, [{ id: row.id, status: row.status }]); }
+      return json(403, { code: '42501' });
+    }
     if (p === '/storage/v1/object/list/trip-images') return json(200, []);
+    if (p.startsWith('/storage/v1/object/trip-images/') && m === 'POST') { if (!isAdmin) return json(403, {}); const name = decodeURIComponent(p.slice('/storage/v1/object/trip-images/'.length)); db.files.set(name, true); return json(200, { Key: `trip-images/${name}`, Id: name }); }
+    if (p === '/storage/v1/object/trip-images' && m === 'DELETE') { for (const n of body.prefixes) db.files.delete(n); return json(200, []); }
     return json(404, { message: `not stubbed: ${m} ${p}` });
   });
   await context.addInitScript((s) => { try { localStorage.setItem('courtside-auth', s); } catch {} }, JSON.stringify(sessionFor(as)));
@@ -152,6 +165,7 @@ describe('Courtside Studio for admins', { skip: playwright ? false : 'playwright
     process.env.EMAIL_MODE = 'log';
     srv = await startServer();
     browser = await playwright.chromium.launch();
+    PNG = await (await import('sharp')).default({ create: { width: 800, height: 500, channels: 3, background: '#a45b3c' } }).png().toBuffer();
   });
   beforeEach(() => { freshDb(); _resetSentLog(); resetLimits(); fakeServerSupabase(); });
   after(async () => {
@@ -164,7 +178,7 @@ describe('Courtside Studio for admins', { skip: playwright ? false : 'playwright
   test('Command Center: three zones; the lineup with “+ Float a trip”; the pipeline by stage with counts and readiness; inquiries with Tier A first', async () => {
     const { page, errors } = await open();
     await page.waitForSelector('[data-cc-pipeline] .cc-row');
-    assert.deepEqual(await page.$$eval('.cc-zone', (z) => z.map((x) => [x.querySelector('.eyebrow').textContent, x.querySelector('h2').textContent])), [['QUICK ADD', 'Test a destination'], ['TRIP PIPELINE', 'Where every trip stands'], ['PRIVATE INQUIRIES', 'Who’s asking for their own week']]);
+    assert.deepEqual(await page.$$eval('.cc-zone', (z) => z.map((x) => [x.querySelector('.eyebrow').textContent, x.querySelector('h2').textContent])), [['QUICK ADD', 'Test a destination'], ['TRIP PIPELINE', 'Where every trip stands'], ['PRIVATE INQUIRIES', 'Who’s asking for their own week'], ['CHANGE REQUESTS', 'What you’ve asked us to change']]);
     assert.equal(await page.textContent('[data-zone=quick] .cc-sub'), 'Publish a teaser card to gauge demand and capture emails—no dates, pricing, or full itinerary required.');
     assert.deepEqual(await page.$$eval('[data-cc-cards] > *', (c) => c.map((x) => (x.matches('.card') ? `${x.getAttribute('data-trip')}:${x.getAttribute('data-kind')}` : x.textContent))), ['spanish-offseason:live', 'mallorca:soon', 'geneva:soon', '+Float a trip']);
     const pipeline = await page.$$eval('.cc-group', (g) => g.map((x) => [x.querySelector('h3').textContent.trim(), [...x.querySelectorAll('.cc-row')].map((r) => ({ name: r.querySelector('.cc-name').textContent, loc: r.querySelector('.cc-loc').textContent, n: r.querySelector('.cc-count strong').textContent, dots: [...r.querySelectorAll('.cc-dot')].map((d) => d.textContent + (d.classList.contains('on') ? '✓' : '·')).join(' '), href: r.querySelector('.cc-open').getAttribute('href'), open: r.querySelector('.cc-open').textContent }))]));
@@ -173,13 +187,13 @@ describe('Courtside Studio for admins', { skip: playwright ? false : 'playwright
       ['In Progress 1', [{ name: 'Geneva in May', loc: 'LAKE GENEVA', n: '3', dots: 'Host· Dates· Pricing· Page Ready·', href: '/admin/trips/geneva', open: 'Open Studio →' }]],
       ['Teasers 1', [{ name: 'A little more Mallorca', loc: 'THE MEDITERRANEAN', n: '2', dots: 'Host· Dates· Pricing· Page Ready·', href: '/admin/trips/mallorca', open: 'Open Studio →' }]],
     ]);
-    assert.deepEqual(await page.$$eval('.cc-table th', (h) => h.map((x) => x.textContent)), ['Name', 'Destination', 'For 2027?', 'Group size', 'Locked in', 'Tier', 'Status']);
-    const queue = await page.$$eval('.cc-table tbody tr', (rows) => rows.map((r) => [...r.querySelectorAll('td')].map((d) => d.textContent.trim())));
+    assert.deepEqual(await page.$$eval('[data-cc-inquiries] .cc-table th', (h) => h.map((x) => x.textContent)), ['Name', 'Destination', 'For 2027?', 'Group size', 'Locked in', 'Tier', 'Status']);
+    const queue = await page.$$eval('[data-cc-inquiries] .cc-table tbody tr', (rows) => rows.map((r) => [...r.querySelectorAll('td')].map((d) => d.textContent.trim())));
     assert.deepEqual(queue, [
       ['Anaana@example.com', 'PatagoniaSouth AmericaSix couples', 'Yes', '7–10', '4+ locked in', 'Tier A', 'New'],
       ['Beabea@example.com', 'KyotoAsia', 'No', '11+', '2–3 committed', 'Tier B', 'Contacted'],
       ['Carlcarl@example.com', 'TuscanyOpen to anywhere', 'Not sure yet', '4–6', 'Just me so far', 'Tier C', 'New'],
-      ['Patpat@example.com', 'Oslo', '—', '—', '—', 'Step 1 only', 'New'],
+      ['Patpat@example.com', 'Oslo', '—', '—', '—', 'No details yet', 'New'],
     ]);
     await shot(page, 'cc');
     await page.evaluate(() => document.querySelector('[data-zone=inquiries]').scrollIntoView());
@@ -407,6 +421,79 @@ describe('Courtside Studio for admins', { skip: playwright ? false : 'playwright
     await empty.page.waitForSelector('[data-roster]');
     assert.match(await empty.page.textContent('[data-roster] .cc-empty'), /^Nobody yet\./);
     assert.deepEqual(errors, []);
+  });
+
+  test('Request a Change: easy to spot on /admin with a log of what was asked; the form saves, emails the team and shows in the log; the status moves with a click', async () => {
+    const { page, errors } = await open();
+    await page.waitForSelector('[data-cc-changes] .cr-log');
+    // prominent: a filled terracotta button in the top bar, and again beside the log
+    const btn = await page.$$eval('.cms-change-btn', (b) => b.map((x) => { const s = getComputedStyle(x); const r = x.getBoundingClientRect(); return { text: x.textContent, bg: s.backgroundColor, color: s.color, weight: s.fontWeight, tall: r.height >= 36, inTopBar: !!x.closest('.cc-top') }; }));
+    assert.deepEqual(btn, [{ text: 'Request a Change', bg: 'rgb(164, 91, 60)', color: 'rgb(255, 255, 255)', weight: '600', tall: true, inTopBar: true }, { text: 'Request a Change', bg: 'rgb(164, 91, 60)', color: 'rgb(255, 255, 255)', weight: '600', tall: true, inTopBar: false }]);
+    assert.equal(await page.isVisible('.cc-top .cms-change-btn'), true);
+    const log = () => page.$$eval('.cr-log tbody tr', (r) => r.map((x) => [...x.querySelectorAll('td')].map((d) => d.textContent.trim())));
+    assert.deepEqual(await page.$$eval('.cr-log th', (h) => h.map((x) => x.textContent)), ['Request', 'Page / trip', 'Priority', 'Filed', 'Status']);
+    assert.deepEqual(await log(), [['Copy / Page ContentChange the headline to something warmer.', 'Homepage (/)', 'This week', 'Dec 9jk@example.test', 'In progress']]);
+    // the form
+    await page.click('.cc-top .cms-change-btn');
+    await page.waitForSelector('dialog.cr[open]');
+    const form = await page.$eval('dialog.cr', (d) => ({ title: d.querySelector('h2').textContent, categories: [...d.querySelectorAll('[name=category]')].map((i) => i.value), priorities: [...d.querySelectorAll('[name=priority]')].map((i) => i.value + (i.checked ? '*' : '')), context: d.querySelector('[name=context]').value, labels: [...d.querySelectorAll('.cr-body label:not(.cr-chip), .cr-body legend')].map((l) => l.textContent.trim()), file: d.querySelector('#cr-file').getAttribute('accept') }));
+    assert.deepEqual(form, { title: 'Request a change', categories: ['Copy / Page Content', 'Photos / Media', 'Feature / Layout', 'Other'], priorities: ['Whenever*', 'This week', 'Urgent'], context: 'Studio home (/admin)', labels: ['What kind of change?', 'Page or trip', 'What should change?', 'How soon?', 'Screenshot optional'], file: 'image/jpeg,image/png,image/webp' });
+    await shot(page, 'change-form');
+    await page.click('dialog.cr .cms-save');
+    assert.equal(await page.textContent('dialog.cr .cms-error'), 'Choose what kind of change it is.');
+    await page.click('.cr-chip:has-text("Feature / Layout")');
+    await page.click('dialog.cr .cms-save');
+    assert.equal(await page.textContent('dialog.cr .cms-error'), 'Describe what should change.');
+    await page.fill('#cr-description', 'Add a map to the trip page.\nUnder the itinerary.');
+    await page.click('.cr-chip:has-text("Urgent")');
+    await page.setInputFiles('#cr-file', { name: 'shot.png', mimeType: 'image/png', buffer: PNG });
+    await page.waitForFunction(() => document.querySelector('dialog.cr .cms-file-note').textContent === 'Attached.');
+    await page.click('dialog.cr .cms-save');
+    await page.waitForSelector('dialog.cr .cr-done');
+    const row = db.changes.at(-1);
+    assert.match(row.screenshot_path, /^change-requests\/[0-9a-f-]{36}\.jpg$/);
+    assert.deepEqual({ ...row, id: 0, created_at: 0, screenshot_url: 0, screenshot_path: 0 }, { id: 0, created_at: 0, screenshot_url: 0, screenshot_path: 0, status: 'new', created_by_email: 'jk@example.test', category: 'Feature / Layout', context: 'Studio home (/admin)', description: 'Add a map to the trip page.\nUnder the itinerary.', priority: 'Urgent' });
+    assert.ok(db.files.has(row.screenshot_path));
+    for (let i = 0; i < 40 && !sentLog.length; i++) await page.waitForTimeout(50);
+    assert.equal(sentLog[0].subject, '[Urgent] Change request — Feature / Layout · Studio home (/admin)');
+    assert.deepEqual(sentLog[0].to, ['team@courtsidetravel.co', 'kc@nextwave.bet']);
+    assert.match(sentLog[0].text, /Add a map to the trip page\.\nUnder the itinerary\./);
+    await page.click('dialog.cr .cr-ok');
+    await page.waitForSelector('dialog.cr', { state: 'detached' });
+    await page.waitForFunction(() => document.querySelectorAll('.cr-log tbody tr').length === 2);
+    assert.deepEqual((await log())[0].slice(0, 3).concat((await log())[0][4]), ['Feature / LayoutAdd a map to the trip page.\nUnder the itinerary.Screenshot ↗', 'Studio home (/admin)', 'Urgent', 'New']);
+    await page.evaluate(() => document.querySelector('[data-zone=changes]').scrollIntoView());
+    await shot(page, 'change-log');
+    for (const next of ['In progress', 'Done', 'New']) {
+      await page.click(`[data-change="${row.id}"] .cr-status`);
+      await page.waitForFunction(([id, t]) => document.querySelector(`[data-change="${id}"] .cr-status`).textContent === t, [row.id, next]);
+    }
+    assert.deepEqual(tripWrites('/rest/v1/change_requests').filter((w) => w.method === 'PATCH').map((w) => w.body), [{ status: 'in_progress' }, { status: 'done' }, { status: 'new' }]);
+    assert.deepEqual(errors, []);
+  });
+
+  test('Request a Change in Studio is in the bar and already knows the trip and the tab', async () => {
+    const { page } = await open({ at: '/admin/trips/geneva' });
+    await page.waitForSelector('#main .triptitle h1[data-edit]');
+    assert.equal(await page.isVisible('.st-bar #st-change'), true);
+    assert.equal(await page.$eval('#st-change', (b) => getComputedStyle(b).backgroundColor), 'rgb(164, 91, 60)');
+    await page.click('#st-change');
+    await page.waitForSelector('dialog.cr[open]');
+    assert.equal(await page.inputValue('dialog.cr [name=context]'), 'Trip: Geneva in May · Page Builder (/admin/trips/geneva)');
+    await page.click('.cr-chip:has-text("Photos / Media")');
+    await page.fill('#cr-description', 'The hero should be the lake at dusk.');
+    await page.click('dialog.cr .cms-save');
+    await page.waitForSelector('dialog.cr .cr-done');
+    assert.deepEqual({ trip: db.changes.at(-1).trip_id, context: db.changes.at(-1).context, priority: db.changes.at(-1).priority, shot: db.changes.at(-1).screenshot_url }, { trip: '33333333-3333-4333-8333-333333333333', context: 'Trip: Geneva in May · Page Builder (/admin/trips/geneva)', priority: 'Whenever', shot: null });
+    assert.equal(await page.getAttribute('dialog.cr .cms-foot a', 'href'), '/admin#changes');
+    await page.click('dialog.cr .cr-ok');
+    await page.click('.st-tabs [data-tab=ops]');
+    await page.click('#st-change');
+    assert.equal(await page.inputValue('dialog.cr [name=context]'), 'Trip: Geneva in May · Ops & Roster (/admin/trips/geneva)');
+    // on a phone the button is still on screen
+    const phone = await open({ at: '/admin/trips/geneva', viewport: { width: 390, height: 844 } });
+    await phone.page.waitForSelector('#st-change');
+    assert.deepEqual(await phone.page.$eval('#st-change', (b) => { const r = b.getBoundingClientRect(); return { on: r.left >= 0 && r.right <= innerWidth && r.top >= 0, noScroll: document.documentElement.scrollWidth <= innerWidth }; }), { on: true, noScroll: true });
   });
 
   test('a hand-built page (Spain) opens in Studio with its ops, not a page builder; the Studio fits a phone', async () => {

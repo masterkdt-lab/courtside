@@ -43,7 +43,7 @@ function fakeServerSupabase() {
     if (u.pathname === '/rest/v1/rpc/private_inquiry_complete') {
       const row = inquiries.find((r) => r.id === body.p_id && r.token === body.p_token && r.completion_status === 'partial');
       if (!row) return new Response(JSON.stringify({ code: '42501', message: 'This inquiry cannot be completed.' }), { status: 403 });
-      Object.assign(row, { continent: body.p_continent, open_to_anywhere: body.p_open_to_anywhere, is_2027: body.p_is_2027, group_size: body.p_group_size, committed: body.p_committed, note: body.p_note, completion_status: 'complete', intent_tier: body.p_committed === '4+ locked in' ? 'A' : body.p_committed === '2–3 committed' ? 'B' : 'C' });
+      Object.assign(row, { is_2027: body.p_is_2027, group_size: body.p_group_size, committed: body.p_committed, note: body.p_note, completion_status: 'complete', intent_tier: body.p_committed === '4+ locked in' ? 'A' : body.p_committed === '2–3 committed' ? 'B' : 'C' });
       return ok(row);
     }
     if (u.pathname === '/rest/v1/rpc/trip_request_start') {
@@ -107,16 +107,22 @@ describe('Courtside Studio, the public side', { skip: playwright ? false : 'play
     await srv?.close();
   });
 
-  test('the private-trip card opens the two-step modal: step 1 is saved at once, step 2 completes it, the tier is set and both emails go out', async () => {
+  const view = (page) => page.$eval('dialog.pm', (d) => ({ view: d.getAttribute('data-view'), photo: !d.querySelector('[data-top]').hidden, shown: [...d.querySelectorAll('.pm-step')].filter((x) => !x.hidden).map((x) => x.getAttribute('data-view')) }));
+
+  test('Club Courtside: where / first name / email, saved on Continue; a welcome view in place with a green link; optional details; a thank-you', async () => {
     const { page, errors } = await open();
     await page.waitForSelector('[data-trips]:not([data-trips-pending]) [data-trip-fixed]');
     await page.click('[data-trip-fixed] h3');
     await page.waitForSelector('dialog.pm[open]');
-    assert.equal(new URL(page.url()).pathname, '/', 'the card no longer navigates away');
+    assert.equal(new URL(page.url()).pathname, '/', 'the card does not navigate away');
+    assert.deepEqual(await view(page), { view: 'form', photo: true, shown: ['form'] });
     assert.deepEqual(await progress(page), [true, false, false], 'the first segment starts filled');
-    const look = await page.$eval('dialog.pm', (d) => { const bar = d.querySelector('.pm-progress'); const h = getComputedStyle(d.querySelector('h2')); return { barH: bar.getBoundingClientRect().height, barTop: Math.round(bar.getBoundingClientRect().top - d.getBoundingClientRect().top), on: getComputedStyle(bar.children[0]).backgroundColor, bg: getComputedStyle(d).backgroundColor, serif: /Playfair/.test(h.fontFamily), photo: d.querySelector('.pm-photo img').getAttribute('src'), labels: [...d.querySelectorAll('[data-form="1"] label')].map((l) => l.textContent), button: d.querySelector('[data-form="1"] button').textContent, font: getComputedStyle(d.querySelector('#pm-email')).fontSize }; });
-    assert.deepEqual(look, { barH: 3, barTop: 0, on: 'rgb(52, 76, 59)', bg: 'rgb(255, 253, 248)', serif: true, photo: '/assets/private-trip.jpg', labels: ['First name', 'Email', 'Where in the world are you thinking?'], button: 'Continue →', font: '16px' });
+    const look = await page.$eval('dialog.pm', (d) => { const bar = d.querySelector('.pm-progress'); const h = getComputedStyle(d.querySelector('h2')); return { barH: bar.getBoundingClientRect().height, on: getComputedStyle(bar.children[0]).backgroundColor, bg: getComputedStyle(d).backgroundColor, serif: /Playfair/.test(h.fontFamily), photo: d.querySelector('.pm-photo img').getAttribute('src'), labels: [...d.querySelectorAll('[data-form="1"] label')].map((l) => l.textContent), placeholder: d.querySelector('#pm-where').getAttribute('placeholder'), focus: document.activeElement.id, button: d.querySelector('[data-form="1"] button').textContent, continents: d.querySelectorAll('.pm-continents, [name=continent]').length }; });
+    assert.deepEqual(look, { barH: 3, on: 'rgb(52, 76, 59)', bg: 'rgb(255, 253, 248)', serif: true, photo: '/assets/private-trip.jpg', labels: ['Where in the world are you thinking?', 'First name', 'Email'], placeholder: 'Mallorca, Patagonia, somewhere with clay...', focus: 'pm-where', button: 'Continue →', continents: 0 });
     await shot(page, 'pm-1');
+    await page.click('[data-form="1"] button');
+    assert.equal(await page.textContent('[data-form="1"] .form-status'), 'Tell us where you’re thinking, even roughly.');
+    await page.fill('#pm-where', 'Patagonia');
     await page.click('[data-form="1"] button');
     assert.equal(await page.textContent('[data-form="1"] .form-status'), 'Add your first name.');
     await page.fill('#pm-name', 'Ana');
@@ -125,77 +131,109 @@ describe('Courtside Studio, the public side', { skip: playwright ? false : 'play
     assert.equal(await page.textContent('[data-form="1"] .form-status'), 'Check your email address.');
     assert.equal(inquiries.length, 0);
     await page.fill('#pm-email', 'ana@example.com');
-    await page.fill('#pm-where', 'Patagonia');
     await page.click('[data-form="1"] button');
-    await page.waitForSelector('.pm-step[data-step="2"]:not([hidden])');
-    assert.deepEqual(inquiries.map((r) => [r.first_name, r.email, r.destination, r.source, r.completion_status]), [['Ana', 'ana@example.com', 'Patagonia', 'home-card', 'partial']], 'saved the moment Continue is pressed');
-    assert.equal(sentLog.length, 0, 'no email for a half-finished inquiry');
+    await page.waitForSelector('.pm-step[data-view="welcome"]:not([hidden])');
+    // saved, the team told and the guest welcomed, the moment Continue is pressed
+    assert.deepEqual(inquiries.map((r) => [r.first_name, r.email, r.destination, r.source, r.completion_status]), [['Ana', 'ana@example.com', 'Patagonia', 'home-card', 'partial']]);
+    assert.deepEqual(sentLog.map((m) => m.subject).sort(), ['Welcome to Club Courtside, Ana', '[New] Club Courtside Inquiry — Ana (Patagonia)']);
+    // the welcome view: same dialog, photo still on top, limited availability, a forest-green link
+    assert.deepEqual(await view(page), { view: 'welcome', photo: true, shown: ['welcome'] });
     assert.deepEqual(await progress(page), [true, true, false]);
-    const step2 = await page.$$eval('[data-form="2"] fieldset', (fs) => fs.map((f) => [f.querySelector('legend').textContent, [...f.querySelectorAll('.option')].map((o) => o.textContent)]));
-    assert.equal(await page.textContent('.pm-step[data-step="2"] .pm-lede'), 'Exclusive off-menu weeks for those wanting a private, tailored stay. Anywhere in the world, with the tennis pro and people of your choosing.');
-    assert.deepEqual(step2, [['Which continent are you hoping to play on?', ['North America', 'Europe', 'South America', 'Africa', 'Asia', 'Oceania', 'Open to anywhere']], ['Is this trip for 2027?', ['Yes', 'No', 'I don’t know yet']], ['Total group size', ['4–6', '7–10', '11+']], ['How many are 100% ready to explore this?', ['Just me so far', '2–3 committed', '4+ locked in']]]);
-    // the continents: three across, two down, then "Open to anywhere" across the whole row
-    const grid = await page.$$eval('.pm-continents .option', (o) => { const g = o[0].parentNode.getBoundingClientRect(); return o.map((x) => { const r = x.getBoundingClientRect(); return [Math.round(r.left - g.left), Math.round(r.top - g.top), Math.round(r.width), Math.round(g.width)]; }); });
-    assert.deepEqual([new Set(grid.slice(0, 6).map((r) => r[0])).size, new Set(grid.slice(0, 6).map((r) => r[1])).size], [3, 2], 'a 3×2 grid');
-    assert.ok(grid[6][0] === 0 && grid[6][2] === grid[6][3] && grid[6][1] > grid[5][1], '“Open to anywhere” spans row 3');
-    // the 2027 choices carry a circle that fills with forest green when chosen
-    const circle = (label) => page.evaluate((t) => { const o = [...document.querySelectorAll('.pm-circles .option')].find((x) => x.textContent === t); const b = getComputedStyle(o, '::before'); return { round: b.borderRadius, w: b.width, fill: b.backgroundColor }; }, label);
-    assert.deepEqual(await circle('Yes'), { round: '50%', w: '15px', fill: 'rgb(255, 255, 255)' });
-    assert.equal(await page.$eval('.pm-circles .option.subtle', (o) => o.textContent + '|' + getComputedStyle(o).borderTopStyle + '|' + getComputedStyle(o).fontWeight), 'I don’t know yet|dashed|400', 'the third choice is quieter');
-    const card = await page.$eval('[data-form="2"] .option', (o) => { const s = getComputedStyle(o); return { border: s.borderTopWidth + ' ' + s.borderTopStyle, radius: s.borderRadius, radioHidden: getComputedStyle(o.querySelector('input')).opacity }; });
-    assert.deepEqual(card, { border: '1px solid', radius: '3px', radioHidden: '0' });
-    await page.click('[data-form="2"] button');
-    assert.equal(await page.textContent('[data-form="2"] .form-status'), 'Choose a continent, or “Open to anywhere”.');
-    await page.click('.option:has-text("South America")');
-    assert.equal(await page.textContent('[data-form="2"] .form-status'), '', 'the reminder clears once something is chosen');
-    await page.waitForFunction(() => getComputedStyle([...document.querySelectorAll('.pm-options .option')].find((o) => o.textContent === 'South America')).borderTopColor === 'rgb(52, 76, 59)'); // the chosen card is outlined in green
+    assert.equal(await page.textContent('.pm-welcome-title'), 'Welcome to Club Courtside, Ana.');
+    assert.match(await page.textContent('.pm-step[data-view="welcome"] .pm-lede'), /takes on a limited number of private weeks each year/);
+    const more = await page.$eval('[data-more]', (b) => { const s = getComputedStyle(b); return { text: b.textContent, color: s.color, underline: s.textDecorationLine, tag: b.tagName, around: b.parentNode.textContent }; });
+    assert.deepEqual(more, { text: 'Share a few more details', color: 'rgb(52, 76, 59)', underline: 'underline', tag: 'BUTTON', around: 'Already have specifics in mind? Share a few more details to improve your chances in the trip curation process.' });
+    await page.waitForTimeout(400);
+    await shot(page, 'pm-welcome');
+    // the optional details
+    await page.click('[data-more]');
+    await page.waitForSelector('.pm-step[data-view="details"]:not([hidden])');
+    assert.deepEqual(await view(page), { view: 'details', photo: false, shown: ['details'] });
+    assert.deepEqual(await page.$$eval('[data-form="2"] fieldset', (fs) => fs.map((f) => [f.querySelector('legend').textContent, [...f.querySelectorAll('.option')].map((o) => o.textContent)])), [['Is this trip for 2027?', ['Yes', 'No', 'I don’t know yet']], ['Total group size', ['4–6', '7–10', '11+']], ['How many are 100% ready to explore this?', ['Just me so far', '2–3 committed', '4+ locked in']]]);
+    assert.equal(await page.$('#pm-note') !== null, true);
+    const circle = (label) => page.evaluate((t) => { const o = [...document.querySelectorAll('.pm-circles .option')].find((x) => x.textContent === t); const b = getComputedStyle(o, '::before'); return { round: b.borderRadius, fill: b.backgroundColor }; }, label);
+    assert.deepEqual(await circle('Yes'), { round: '50%', fill: 'rgb(255, 255, 255)' });
+    assert.equal(await page.$eval('.pm-circles .option.subtle', (o) => o.textContent + '|' + getComputedStyle(o).borderTopStyle), 'I don’t know yet|dashed', 'the third choice is quieter');
     await page.click('[data-form="2"] button');
     assert.equal(await page.textContent('[data-form="2"] .form-status'), 'Tell us whether this is for 2027.');
     await page.click('.pm-circles .option:has-text("Yes")');
+    assert.equal(await page.textContent('[data-form="2"] .form-status'), '', 'the reminder clears once something is chosen');
     await page.waitForFunction(() => getComputedStyle([...document.querySelectorAll('.pm-circles .option')].find((o) => o.textContent === 'Yes'), '::before').backgroundColor === 'rgb(52, 76, 59)'); // the circle fills
     await page.click('.option:has-text("7–10")');
     await page.click('.option:has-text("4+ locked in")');
     await page.fill('#pm-note', 'Six couples, one birthday');
+    await page.waitForTimeout(250);
     await shot(page, 'pm-2');
     await page.click('[data-form="2"] button');
-    await page.waitForSelector('.pm-step[data-step="3"]:not([hidden])');
+    await page.waitForSelector('.pm-step[data-view="thanks"]:not([hidden])');
     assert.deepEqual(await progress(page), [true, true, true]);
     assert.equal(await page.textContent('.pm-done-title'), 'Thank you, Ana.');
-    assert.deepEqual({ ...inquiries[0], id: 0, token: 0 }, { id: 0, token: 0, first_name: 'Ana', email: 'ana@example.com', destination: 'Patagonia', source: 'home-card', completion_status: 'complete', continent: 'South America', open_to_anywhere: false, is_2027: 'yes', group_size: '7–10', committed: '4+ locked in', note: 'Six couples, one birthday', intent_tier: 'A' });
-    assert.match(sentLog.find((m) => m.subject.startsWith('[Tier A]')).text, /Continent: South America\nFor 2027\?: Yes/);
-    assert.deepEqual(sentLog.map((m) => m.subject).sort(), ['We have your note, Ana', '[Tier A] Private Trip Inquiry — Ana (Patagonia · 4+ locked in)']);
-    assert.deepEqual(sentLog.find((m) => m.subject.startsWith('[Tier A]')).to, ['team@courtsidetravel.co']);
-    await page.click('.pm-close');
+    assert.equal(await page.textContent('.pm-step[data-view="thanks"] .pm-lede'), 'Thank you for adding the extra information. It helps us tailor the experience to your group. If you’re accepted into Club Courtside, our staff will email you to talk the trip through.');
+    assert.deepEqual({ ...inquiries[0], id: 0, token: 0 }, { id: 0, token: 0, first_name: 'Ana', email: 'ana@example.com', destination: 'Patagonia', source: 'home-card', completion_status: 'complete', is_2027: 'yes', group_size: '7–10', committed: '4+ locked in', note: 'Six couples, one birthday', intent_tier: 'A' });
+    assert.equal(sentLog.length, 3, 'one more email: the team’s, with the tier');
+    assert.match(sentLog.find((m) => m.subject.startsWith('[Tier A]')).text, /For 2027\?: Yes/);
+    await page.click('.pm-step[data-view="thanks"] .pm-close');
     await page.waitForSelector('dialog.pm', { state: 'detached' });
     assert.deepEqual(errors, []);
   });
 
-  test('closing after step 1 keeps the partial inquiry; tiers B and C; the modal fits a phone', async () => {
+  test('Club Courtside: stopping at the welcome is a complete inquiry; the details view fits a phone; tiers B and C', async () => {
     const { page } = await open({ viewport: { width: 390, height: 844 } });
     await page.waitForSelector('[data-trips]:not([data-trips-pending]) [data-trip-fixed]');
     for (const [committed, tier] of [[null, null], ['2–3 committed', 'B'], ['Just me so far', 'C']]) {
       await page.$eval('[data-trip-fixed]', (c) => c.scrollIntoView({ inline: 'start', block: 'center', behavior: 'instant' }));
       await page.click('[data-trip-fixed] .card-image');
       await page.waitForSelector('dialog.pm[open]');
-      const fit = await page.$eval('dialog.pm', (d) => { const r = d.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && document.documentElement.scrollWidth <= innerWidth; });
-      assert.equal(fit, true);
-      await page.fill('#pm-name', 'Bo'); await page.fill('#pm-email', 'bo@example.com'); await page.fill('#pm-where', 'Kyoto');
+      const fit = await page.$eval('dialog.pm', (d) => { const r = d.getBoundingClientRect(); const b = d.querySelector('[data-form="1"] button').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && b.bottom <= innerHeight && document.documentElement.scrollWidth <= innerWidth; });
+      assert.equal(fit, true, 'the first view fits a phone with its button on screen');
+      await page.fill('#pm-where', 'Kyoto'); await page.fill('#pm-name', 'Bo'); await page.fill('#pm-email', 'bo@example.com');
       await page.click('[data-form="1"] button');
-      await page.waitForSelector('.pm-step[data-step="2"]:not([hidden])');
-      await page.waitForTimeout(450); // the step's fade-in
+      await page.waitForSelector('.pm-step[data-view="welcome"]:not([hidden])');
+      if (!committed) { await page.waitForTimeout(400); await shot(page, 'pm-welcome-phone'); await page.click('.pm-step[data-view="welcome"] .pm-close'); await page.waitForSelector('dialog.pm', { state: 'detached' }); continue; }
+      await page.click('[data-more]');
+      await page.waitForSelector('.pm-step[data-view="details"]:not([hidden])');
+      await page.waitForTimeout(450); // the view's fade-in
       await shot(page, 'pm-2-phone');
-      const s2 = await page.$eval('dialog.pm', (d) => { const g = [...d.querySelectorAll('.pm-options .option')].map((x) => x.getBoundingClientRect()); const r = d.getBoundingClientRect(); return { cols: new Set(g.slice(0, 6).map((x) => Math.round(x.left))).size, inside: g.every((x) => x.left >= r.left && x.right <= r.right), oneLine: g.every((x) => x.height < 60) || g.map((x) => Math.round(x.height)).join(), fits: [...d.querySelectorAll('.pm-options .option')].every((o) => o.scrollWidth <= o.clientWidth + 1), noSideScroll: d.querySelector('.pm-scroll').scrollWidth <= d.querySelector('.pm-scroll').clientWidth }; });
-      assert.deepEqual(s2, { cols: 3, inside: true, oneLine: true, fits: true, noSideScroll: true }, 'step 2 fits a phone: three across, every label on one line and inside its card');
-      if (!committed) { await page.keyboard.press('Escape'); await page.waitForSelector('dialog.pm', { state: 'detached' }); continue; }
-      await page.click('.option:has-text("Open to anywhere")'); await page.click('.option:has-text("I don’t know yet")'); await page.click('.option:has-text("4–6")'); await page.click(`.option:has-text("${committed}")`);
+      const s2 = await page.$eval('dialog.pm', (d) => { const g = [...d.querySelectorAll('.pm-options .option')].map((x) => x.getBoundingClientRect()); const r = d.getBoundingClientRect(); const b = d.querySelector('[data-form="2"] button').getBoundingClientRect(); return { cols: new Set(g.slice(0, 3).map((x) => Math.round(x.left))).size, inside: g.every((x) => x.left >= r.left && x.right <= r.right), oneLine: g.every((x) => x.height < 60), fits: [...d.querySelectorAll('.pm-options .option')].every((o) => o.scrollWidth <= o.clientWidth + 1), buttonSeen: b.bottom <= innerHeight }; });
+      assert.deepEqual(s2, { cols: 3, inside: true, oneLine: true, fits: true, buttonSeen: true }, 'the details fit a phone: three across, every label on one line, the button on screen');
+      await page.click('.option:has-text("I don’t know yet")'); await page.click('.option:has-text("4–6")'); await page.click(`.option:has-text("${committed}")`);
       await page.click('[data-form="2"] button');
-      await page.waitForSelector('.pm-step[data-step="3"]:not([hidden])');
-      assert.deepEqual([inquiries.at(-1).intent_tier, inquiries.at(-1).continent, inquiries.at(-1).open_to_anywhere, inquiries.at(-1).is_2027], [tier, null, true, 'unsure']);
-      await page.click('.pm-close');
+      await page.waitForSelector('.pm-step[data-view="thanks"]:not([hidden])');
+      assert.deepEqual([inquiries.at(-1).intent_tier, inquiries.at(-1).is_2027], [tier, 'unsure']);
+      await page.click('.pm-step[data-view="thanks"] .pm-close');
     }
     assert.deepEqual(inquiries.map((r) => r.completion_status), ['partial', 'complete', 'complete']);
+    assert.equal(sentLog.filter((m) => m.subject.startsWith('[New] Club Courtside Inquiry')).length, 3, 'the team hears about every inquiry, including the one left at the welcome');
     assert.ok(sentLog.some((m) => m.subject === '[Tier B] Private Trip Inquiry — Bo (Kyoto · 2–3 committed)') && sentLog.some((m) => m.subject.startsWith('[Tier C]')));
-    assert.equal(sentLog.length, 4, 'two emails for each finished inquiry, none for the one left at step 1');
+    assert.equal(sentLog.length, 8, 'two emails per inquiry, plus one more for each that added details');
+  });
+
+  test('the follow-up email’s link opens the details view for that inquiry, with nothing to re-enter, and leaves no token in the address', async () => {
+    // an inquiry made two days ago, never detailed
+    inquiries.push({ id: '99999999-9999-4999-8999-0000000000aa', token: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', first_name: 'Pat', email: 'pat@example.com', destination: 'Oslo', source: 'home-card', completion_status: 'partial' });
+    const { page, errors } = await open({ at: '/?club=99999999-9999-4999-8999-0000000000aa.cccccccc-cccc-4ccc-8ccc-cccccccccccc' });
+    await page.waitForSelector('dialog.pm[open] .pm-step[data-view="details"]:not([hidden])');
+    assert.equal(new URL(page.url()).search, '', 'the token is taken out of the address bar');
+    assert.deepEqual(await view(page), { view: 'details', photo: false, shown: ['details'] });
+    assert.equal(await page.$eval('[data-form="1"]', (f) => f.closest('.pm-step').hidden), true, 'name, email and destination are not asked again');
+    await page.click('.pm-circles .option:has-text("No")'); await page.click('.option:has-text("11+")'); await page.click('.option:has-text("2–3 committed")');
+    await page.click('[data-form="2"] button');
+    await page.waitForSelector('.pm-step[data-view="thanks"]:not([hidden])');
+    assert.equal(await page.textContent('.pm-done-title'), 'Thank you.');
+    assert.deepEqual({ status: inquiries[0].completion_status, tier: inquiries[0].intent_tier, y: inquiries[0].is_2027, size: inquiries[0].group_size }, { status: 'complete', tier: 'B', y: 'no', size: '11+' });
+    assert.equal(sentLog[0].subject, '[Tier B] Private Trip Inquiry — Pat (Oslo · 2–3 committed)');
+    // the same link a second time: the details are already in, and the form says so instead of failing oddly
+    const again = await open({ at: '/?club=99999999-9999-4999-8999-0000000000aa.cccccccc-cccc-4ccc-8ccc-cccccccccccc' });
+    await again.page.waitForSelector('dialog.pm[open] .pm-step[data-view="details"]:not([hidden])');
+    await again.page.click('.pm-circles .option:has-text("Yes")'); await again.page.click('.option:has-text("4–6")'); await again.page.click('.option:has-text("Just me so far")');
+    await again.page.click('[data-form="2"] button');
+    await again.page.waitForFunction(() => document.querySelector('[data-form="2"] .form-status').textContent.length > 0);
+    assert.equal(await again.page.textContent('[data-form="2"] .form-status'), 'We already have your details, or this link has expired. Nothing more is needed.');
+    // a malformed link is ignored
+    const bad = await open({ at: '/?club=not-a-link' });
+    await bad.page.waitForSelector('[data-trips]:not([data-trips-pending]) .card');
+    assert.equal(await bad.page.$('dialog.pm'), null);
+    assert.deepEqual(errors, []);
   });
 
   test('a Studio-built trip page has the Spain page’s structure, the trip’s own words, and the five locked questions with the host’s name', async () => {
@@ -220,9 +258,9 @@ describe('Courtside Studio, the public side', { skip: playwright ? false : 'play
     assert.match(await page.textContent('details:nth-of-type(3) p'), /tailored to the preferences of the group.*Don’t see exactly what you want\? Curate a private experience here\.$/);
     await page.click('details:nth-of-type(3) a');
     await page.waitForSelector('dialog.pm[open]');
-    await page.fill('#pm-name', 'Cy'); await page.fill('#pm-email', 'cy@example.com'); await page.fill('#pm-where', 'The Alps');
+    await page.fill('#pm-where', 'The Alps'); await page.fill('#pm-name', 'Cy'); await page.fill('#pm-email', 'cy@example.com');
     await page.click('[data-form="1"] button');
-    await page.waitForSelector('.pm-step[data-step="2"]:not([hidden])');
+    await page.waitForSelector('.pm-step[data-view="welcome"]:not([hidden])');
     assert.equal(inquiries[0].source, 'trip-faq');
     await page.keyboard.press('Escape');
     assert.deepEqual(errors, []);

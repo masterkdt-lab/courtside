@@ -26,12 +26,14 @@
     var state = { trips: [], counts: {}, inquiries: [] };
     root.hidden = false;
     root.className = 'cc';
-    root.innerHTML = '<div class="cc-top"><a class="cc-brand" href="/admin">Courtside<small>Studio</small></a><span class="cc-who">' + esc(profile.email) + '</span><a class="cc-link" href="/">View site</a><button type="button" class="cc-link" data-signout>Log out</button></div>' +
+    root.innerHTML = '<div class="cc-top"><a class="cc-brand" href="/admin">Courtside<small>Studio</small></a><button type="button" class="cms-change-btn" data-change-open>Request a Change</button><span class="cc-who">' + esc(profile.email) + '</span><a class="cc-link" href="/">View site</a><button type="button" class="cc-link" data-signout>Log out</button></div>' +
       '<div class="cc-main">' +
       '<section class="cc-zone" data-zone="quick"><div class="eyebrow">QUICK ADD</div><h2>Test a destination</h2><p class="cc-sub">Publish a teaser card to gauge demand and capture emails—no dates, pricing, or full itinerary required.</p><div class="cc-cards" data-cc-cards></div></section>' +
       '<section class="cc-zone" data-zone="pipeline"><div class="eyebrow">TRIP PIPELINE</div><h2>Where every trip stands</h2><div data-cc-pipeline><p class="cc-empty">Loading…</p></div></section>' +
       '<section class="cc-zone" data-zone="inquiries"><div class="eyebrow">PRIVATE INQUIRIES</div><h2>Who’s asking for their own week</h2><p class="cc-sub">Tier A first. Mark someone Contacted and their 48-hour follow-up will not be sent.</p><div data-cc-inquiries><p class="cc-empty">Loading…</p></div></section>' +
+      '<section class="cc-zone" data-zone="changes" id="changes"><div class="cc-zone-head"><div><div class="eyebrow">CHANGE REQUESTS</div><h2>What you’ve asked us to change</h2><p class="cc-sub">Everything filed with “Request a Change”, newest first, with where it stands.</p></div><button type="button" class="cms-change-btn" data-change-open>Request a Change</button></div><div data-cc-changes></div></section>' +
       '<p class="cc-msg" role="alert"></p></div>';
+    var changeLog = window.courtsideChangeRequest ? window.courtsideChangeRequest.mountLog(root.querySelector('[data-cc-changes]'), client) : null;
     function msg(t) { root.querySelector('.cc-msg').textContent = t || ''; }
 
     function renderCards() {
@@ -68,7 +70,7 @@
         var place = r.open_to_anywhere ? 'Open to anywhere' : (r.continent || '');
         return '<tr data-inquiry="' + esc(r.id) + '"><td class="cc-person"><strong>' + esc(r.first_name) + '</strong><a href="mailto:' + esc(r.email) + '">' + esc(r.email) + '</a></td>' +
           '<td data-l="Destination">' + esc(r.destination) + (place ? '<div class="cc-note">' + esc(place) + '</div>' : '') + (r.note ? '<div class="cc-note">' + esc(r.note) + '</div>' : '') + '</td><td data-l="For 2027?">' + esc(Y2027[r.is_2027] || '—') + '</td><td data-l="Group size">' + esc(r.group_size || '—') + '</td><td data-l="Locked in">' + esc(r.committed || '—') + '</td>' +
-          '<td><span class="cc-tier ' + (partial ? 'partial' : esc(r.intent_tier)) + '">' + (partial ? 'Step 1 only' : 'Tier ' + esc(r.intent_tier)) + '</span></td>' +
+          '<td><span class="cc-tier ' + (partial ? 'partial' : esc(r.intent_tier)) + '">' + (partial ? 'No details yet' : 'Tier ' + esc(r.intent_tier)) + '</span></td>' +
           '<td><button type="button" class="cc-status" data-status="' + esc(r.status) + '" data-next="' + next[0] + '" aria-label="Status: ' + label + '. Click to mark ' + next[1] + '.">' + label + '</button></td></tr>';
       }).join('') + '</tbody></table>';
     }
@@ -90,6 +92,7 @@
     }
 
     root.addEventListener('click', function (e) {
+      if (e.target.closest('[data-change-open]')) { window.courtsideChangeRequest.open({ client: client, context: 'Studio home (/admin)', onSaved: function () { if (changeLog) changeLog.reload(); } }); return; }
       if (e.target.closest('[data-signout]')) { window.courtsideAuth.signOut().then(function () { window.location.href = '/admin'; }); return; }
       var card = e.target.closest('[data-cc-cards] .card');
       var float = e.target.closest('[data-float]');
@@ -100,7 +103,7 @@
         window.courtsideQuickAdd.open({ client: client, trip: trip, lastOrder: last, onSaved: function () { load(); } });
         return;
       }
-      var b = e.target.closest('.cc-status');
+      var b = e.target.closest('[data-inquiry] .cc-status'); // the inquiries queue only; the change log handles its own
       if (b) {
         var id = b.closest('[data-inquiry]').getAttribute('data-inquiry');
         var next = b.getAttribute('data-next');

@@ -19,6 +19,7 @@ const INTEREST = read('migrations/20261211000000_trip_interest.sql');
 const STUDIO = read('migrations/20261211010000_studio.sql');
 const STEP2 = read('migrations/20261211020000_private_inquiry_step2.sql');
 const REQUESTS = read('migrations/20261211030000_trip_requests.sql');
+const CLUB = read('migrations/20261211040000_club_flow_and_change_requests.sql');
 const SEED = read('seed.sql');
 
 const SUPABASE_STANDIN = `
@@ -56,6 +57,7 @@ before(async () => {
   await db.exec(STUDIO);
   await db.exec(STEP2);
   await db.exec(REQUESTS);
+  await db.exec(CLUB);
   for (const [name, id] of Object.entries(USERS)) await db.query('insert into auth.users (id, email) values ($1, $2)', [id, `${name}@example.test`]);
   for (const role of ['admin', 'host', 'captain']) await db.query('update public.profiles set role = $1 where id = $2', [role, USERS[role]]);
   await db.exec(`insert into public.trips (slug, title, image_url, status) values ('secret-draft', 'Draft', '/assets/x.jpg', 'draft');
@@ -303,24 +305,20 @@ test('private inquiries: step 1 saves a partial row at once; step 2 needs the to
   assert.match(start.id, /^[0-9a-f-]{36}$/); assert.match(start.token, /^[0-9a-f-]{36}$/);
   assert.deepEqual(await one('select first_name, email, destination, source, completion_status, intent_tier, status from public.private_inquiries where id = $1', [start.id]),
     { first_name: 'Ana', email: 'ana@example.com', destination: 'Patagonia', source: 'home-card', completion_status: 'partial', intent_tier: null, status: 'new' });
-  // step 2: (continent | open to anywhere), is it for 2027, group size, how many are ready, a note
-  const complete = (token, { committed = '4+ locked in', continent = 'South America', open = false, is2027 = 'yes' } = {}) => as('anon', `select public.private_inquiry_complete($1, $2, $3, $4, $5, '7–10', $6, ' six couples ') as r`, [start.id, token, continent, open, is2027, committed]);
+  // the optional extra details: is it for 2027, group size, how many are ready, a note
+  const complete = (token, { committed = '4+ locked in', is2027 = 'yes' } = {}) => as('anon', `select public.private_inquiry_complete($1, $2, $3, '7–10', $4, ' six couples ') as r`, [start.id, token, is2027, committed]);
   await denied(complete('00000000-0000-4000-8000-000000000000'), /cannot be completed/);
   await assert.rejects(complete(start.token, { committed: 'Everyone' }), /check constraint/);
-  await assert.rejects(complete(start.token, { continent: 'Antarctica' }), /check constraint/);
   await assert.rejects(complete(start.token, { is2027: 'maybe' }), /check constraint/);
-  await denied(complete(start.token, { continent: null }), /cannot be completed/); // neither a continent nor "anywhere"
   await denied(complete(start.token, { is2027: null }), /cannot be completed/);
   const done = (await complete(start.token)).rows[0].r;
-  assert.deepEqual({ ...done, id: 0, created_at: 0 }, { id: 0, created_at: 0, first_name: 'Ana', email: 'ana@example.com', destination: 'Patagonia', continent: 'South America', open_to_anywhere: false, is_2027: 'yes', group_size: '7–10', committed: '4+ locked in', note: 'six couples', intent_tier: 'A', source: 'home-card' });
+  assert.deepEqual({ ...done, id: 0, created_at: 0 }, { id: 0, created_at: 0, first_name: 'Ana', email: 'ana@example.com', destination: 'Patagonia', is_2027: 'yes', group_size: '7–10', committed: '4+ locked in', note: 'six couples', intent_tier: 'A', source: 'home-card' });
   await denied(complete(start.token), /cannot be completed/); // once only
   for (const [committed, tier] of [['2–3 committed', 'B'], ['Just me so far', 'C']]) {
     const s = (await as('anon', `select public.private_inquiry_start('Bo', 'bo@example.com', 'Kyoto') as r`)).rows[0].r;
-    // "Open to anywhere" wins over any continent sent with it: the flag is stored and the continent is not
-    const d = (await as('anon', `select public.private_inquiry_complete($1, $2, 'Asia', true, 'unsure', '4–6', $3) as r`, [s.id, s.token, committed])).rows[0].r;
-    assert.deepEqual([d.intent_tier, d.continent, d.open_to_anywhere, d.is_2027], [tier, null, true, 'unsure']);
+    const d = (await as('anon', `select public.private_inquiry_complete($1, $2, 'unsure', '4–6', $3) as r`, [s.id, s.token, committed])).rows[0].r;
+    assert.deepEqual([d.intent_tier, d.is_2027], [tier, 'unsure']);
   }
-  await assert.rejects(db.query(`update public.private_inquiries set continent = 'Asia' where open_to_anywhere`), /private_inquiries_one_place/);
   await assert.rejects(as('anon', `select public.private_inquiry_start('Ana', 'not-an-email', 'X')`), /check constraint/);
   await assert.rejects(as('anon', `select public.private_inquiry_start('', 'a@example.com', 'X')`), /check constraint/);
 });
@@ -339,21 +337,25 @@ test('private inquiries: no visitor can read or write the table; admins read all
   await denied(as('admin', `update public.private_inquiries set email = 'x@example.com'`));
 });
 
-test('the 48-hour follow-up: only with the server token; lists finished inquiries older than 48 hours that are still New, once each', async () => {
+test('the 48-hour follow-up: only with the server token; every inquiry older than 48 hours that is still New, with or without details, once each', async () => {
   const TOKEN = 'a-long-random-server-token-for-tests-0123456789';
   await db.query(`insert into public.server_tokens (name, token_sha256) values ('studio', encode(sha256(convert_to($1, 'UTF8')), 'hex'))`, [TOKEN]);
-  await db.exec(`update public.private_inquiries set completed_at = now() - interval '50 hours' where completion_status = 'complete'`);
-  const p = (await as('anon', `select public.private_inquiry_start('Partial', 'p@example.com', 'Oslo') as r`)).rows[0].r;
-  await db.query(`update public.private_inquiries set created_at = now() - interval '60 hours' where id = $1`, [p.id]);
+  const p = (await as('anon', `select public.private_inquiry_start('Pat', 'p@example.com', 'Oslo') as r`)).rows[0].r;
+  const fresh = (await as('anon', `select public.private_inquiry_start('New', 'new@example.com', 'Rome') as r`)).rows[0].r;
+  await db.query(`update public.private_inquiries set created_at = now() - interval '50 hours' where id <> $1`, [fresh.id]);
   for (const bad of ['', 'wrong', TOKEN.slice(0, 40)]) await denied(as('anon', 'select public.private_followups_due($1)', [bad]), /not allowed/);
   const due = (await as('anon', 'select public.private_followups_due($1) as r', [TOKEN])).rows[0].r;
-  assert.deepEqual(due.map((d) => d.email), ['ana@example.com'], 'Bo was marked Contacted; the partial one never finished');
-  assert.deepEqual(Object.keys(due[0]).sort(), ['destination', 'email', 'first_name', 'id', 'is_2027']);
-  assert.equal(due[0].is_2027, 'yes');
-  await denied(as('anon', 'select public.private_followup_sent($1, $2)', ['wrong', due[0].id]), /not allowed/);
-  assert.equal((await as('anon', 'select public.private_followup_sent($1, $2) as r', [TOKEN, due[0].id])).rows[0].r, true);
-  assert.equal((await as('anon', 'select public.private_followup_sent($1, $2) as r', [TOKEN, due[0].id])).rows[0].r, false);
-  assert.deepEqual((await as('anon', 'select public.private_followups_due($1) as r', [TOKEN])).rows[0].r, []);
+  assert.deepEqual(due.map((d) => [d.email, d.has_details, !!d.token]).sort(), [['ana@example.com', true, false], ['p@example.com', false, true]], 'Bo was marked Contacted; the newest one is not 48 hours old');
+  assert.equal(due.find((d) => d.email === 'p@example.com').token, p.token, 'someone without details gets the token that lets them add them');
+  assert.deepEqual(Object.keys(due[0]).sort(), ['destination', 'email', 'first_name', 'has_details', 'id', 'token']);
+  // the token from the email still completes the inquiry, 50 hours on
+  const late = (await as('anon', `select public.private_inquiry_complete($1, $2, 'no', '4–6', '2–3 committed') as r`, [p.id, p.token])).rows[0].r;
+  assert.equal(late.intent_tier, 'B');
+  const ana = due.find((d) => d.email === 'ana@example.com');
+  await denied(as('anon', 'select public.private_followup_sent($1, $2)', ['wrong', ana.id]), /not allowed/);
+  assert.equal((await as('anon', 'select public.private_followup_sent($1, $2) as r', [TOKEN, ana.id])).rows[0].r, true);
+  assert.equal((await as('anon', 'select public.private_followup_sent($1, $2) as r', [TOKEN, ana.id])).rows[0].r, false);
+  assert.deepEqual((await as('anon', 'select public.private_followups_due($1) as r', [TOKEN])).rows[0].r.map((d) => d.email), ['p@example.com']);
   await denied(as('anon', 'select * from public.server_tokens'));
   await denied(as('admin', 'select * from public.server_tokens'));
   await denied(as('anon', `select public.server_token_ok($1)`, [TOKEN]));
@@ -410,4 +412,28 @@ test('the roster: visitors cannot read it or touch a deposit; admins read everyt
   await assert.rejects(as('admin', `update public.trip_interest set deposit_status = 'waived'`), /check constraint/);
   await denied(as('admin', `update public.trip_interest set email = 'x@example.com'`));
   await denied(as('admin', `update public.trip_interest set party = 'With a group'`));
+});
+
+// ── Change requests ───────────────────────────────────────────────────────────────────────────────────────
+test('change requests: admins file, read, move the status and delete; who asked comes from the sign-in; nobody else can see or add one', async () => {
+  const NEW = `insert into public.change_requests (category, context, description, priority) values ('Copy / Page Content', 'Homepage', 'Change the headline', 'This week') returning id, status, created_by, created_by_email`;
+  await denied(as('anon', NEW));
+  for (const who of ['guest', 'host', 'captain']) {
+    await denied(as(who, NEW));
+    assert.equal((await as(who, 'select * from public.change_requests')).rows.length, 0, who);
+  }
+  await denied(as('anon', 'select * from public.change_requests'));
+  const made = (await as('admin', NEW)).rows[0];
+  assert.deepEqual({ status: made.status, by: made.created_by, email: made.created_by_email }, { status: 'new', by: USERS.admin, email: 'admin@example.test' });
+  await denied(as('admin', `insert into public.change_requests (category, description, status) values ('Other', 'x', 'done')`)); // status is not the asker's to set
+  await denied(as('admin', `insert into public.change_requests (category, description, created_by_email) values ('Other', 'x', 'someone@else.example')`));
+  await assert.rejects(as('admin', `insert into public.change_requests (category, description) values ('Billing', 'x')`), /check constraint/);
+  await assert.rejects(as('admin', `insert into public.change_requests (category, description, priority) values ('Other', 'x', 'Yesterday')`), /check constraint/);
+  await assert.rejects(as('admin', `insert into public.change_requests (category, description, screenshot_url) values ('Other', 'x', 'javascript:alert(1)')`), /check constraint/);
+  await assert.rejects(as('admin', `insert into public.change_requests (category, description) values ('Other', '   ')`), /check constraint/);
+  assert.equal((await as('admin', `update public.change_requests set status = 'in_progress' where id = $1`, [made.id])).affectedRows, 1);
+  await denied(as('admin', `update public.change_requests set description = 'rewritten' where id = $1`, [made.id]));
+  for (const who of ['guest', 'host']) assert.equal((await as(who, `update public.change_requests set status = 'done'`)).affectedRows, 0, who);
+  assert.equal((await as('admin', 'select status from public.change_requests')).rows[0].status, 'in_progress');
+  assert.equal((await as('admin', 'delete from public.change_requests where id = $1', [made.id])).affectedRows, 1);
 });

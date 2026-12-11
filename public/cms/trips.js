@@ -353,6 +353,18 @@
     window.addEventListener('load', arrows);
   }
 
+  // The link in the 48-hour follow-up email: /?club=<inquiry id>.<one-time token>. Open the Club Courtside
+  // modal straight at its extra-details view for that inquiry, and take the token out of the address bar.
+  try {
+    var club = /[?&]club=([0-9a-f-]{36})\.([0-9a-f-]{36})(&|$)/i.exec(window.location.search || '');
+    if (club && window.history && window.history.replaceState) {
+      window.history.replaceState(null, '', window.location.pathname + window.location.hash);
+      var resume = { id: club[1], token: club[2] };
+      var openResume = function () { loadPrivateModal().then(function (m) { m.open('followup-email', resume); }, function () { /* the page still works without it */ }); };
+      if (document.readyState === 'complete') openResume(); else window.addEventListener('load', openResume);
+    }
+  } catch (e) { /* an unreadable address is not a reason to break the page */ }
+
   if (ON) {
     setTimeout(settle, FIRST_PAINT_WAIT_MS);
     refresh();

@@ -6,7 +6,10 @@
 .cc-top,.st-bar{position:sticky;top:0;z-index:50;display:flex;align-items:center;gap:18px;padding:12px 4vw;background:#fffdf8;border-bottom:1px solid var(--line)}
 .cc-brand{font-family:'Playfair Display',Georgia,serif;font-style:italic;font-size:24px;letter-spacing:-1px;color:var(--ink);text-decoration:none}
 .cc-brand small{font:500 10px 'DM Sans',sans-serif;letter-spacing:2.5px;font-style:normal;margin-left:10px;color:var(--green);text-transform:uppercase}
-.cc-top .cc-who{margin-left:auto;font-size:12px;color:var(--muted)}
+.cc-top .cms-change-btn{margin-left:auto}
+.cc-top .cc-who{font-size:12px;color:var(--muted)}
+.cc-zone-head{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;flex-wrap:wrap}
+.cr-log{margin-top:18px}
 .cc-link,.st-link{font:500 12px 'DM Sans',sans-serif;color:var(--ink);text-decoration:underline;text-underline-offset:4px;background:none;border:0;padding:0;cursor:pointer}
 .cc-main{max-width:1240px;margin:0 auto;padding:34px 4vw 90px}
 .cc-zone{margin-bottom:54px}
@@ -60,7 +63,8 @@
 .st-tabs{display:flex;border:1px solid var(--line);border-radius:999px;overflow:hidden;margin-left:6px}
 .st-tabs button{font:500 12px 'DM Sans',sans-serif;padding:8px 14px;border:0;background:transparent;color:var(--muted);cursor:pointer}
 .st-tabs button[aria-selected=true]{background:var(--green);color:#fff}
-.st-pill{margin-left:auto;font:500 12px 'DM Sans',sans-serif;padding:6px 12px;border-radius:999px;background:var(--pale);color:var(--green);min-width:64px;text-align:center}
+.st-bar .cms-change-btn{margin-left:auto}
+.st-pill{font:500 12px 'DM Sans',sans-serif;padding:6px 12px;border-radius:999px;background:var(--pale);color:var(--green);min-width:64px;text-align:center}
 .st-pill.saving{background:#efebe2;color:#6d695e}
 .st-pill.error{background:#f6e3df;color:#a23b2a}
 .st-btn{font:600 12px 'DM Sans',sans-serif;padding:10px 16px;border-radius:3px;border:1px solid var(--green);background:var(--green);color:#fff;cursor:pointer;min-width:104px;text-align:center;text-decoration:none;transition:background .2s,opacity .2s}
@@ -126,7 +130,7 @@
 .st-signups td{padding:9px 0;border-top:1px solid var(--line)}
 .st-signups td:last-child{text-align:right;color:var(--muted);white-space:nowrap}
 .st-signups .kind{font:700 9px 'DM Sans',sans-serif;letter-spacing:1px;text-transform:uppercase;padding:2px 7px;border-radius:999px;background:#26382c;color:#fff;margin-left:6px}
-@media(max-width:900px){.st-ops{grid-template-columns:1fr}.st-bar{flex-wrap:wrap}.st-title{max-width:60vw}.st-pill{margin-left:0}}
+@media(max-width:900px){.st-ops{grid-template-columns:1fr}.st-bar{flex-wrap:wrap}.st-title{max-width:60vw}.st-bar .cms-change-btn{margin-left:0}}
 /* Quick Add and the photo picker (dialogs from edit-mode.css) */
 .cms-lede{font-size:13px;color:var(--muted);margin:14px 0 0}
 .cms-more{font-size:12px;color:var(--muted);margin:18px 0 0}

@@ -428,6 +428,43 @@ describe('trip cards from Supabase and homepage Edit Mode', { skip: playwright ?
     assert.deepEqual(m, { fits: true, above: true, h: '260px', sizes: 'none', scrollX: true });
   });
 
+  test('“Request a Change” is in the site header on every page for a signed-in admin, and for nobody else', async () => {
+    const visitor = await open();
+    assert.equal(await visitor.page.$('.cms-change-btn'), null);
+    const host = await open({ as: 'host' });
+    await host.page.waitForFunction(() => window.courtsideEditMode === true);
+    await host.page.waitForTimeout(400);
+    assert.equal(await host.page.$('.cms-change-btn'), null);
+    const { page, db, errors } = await open({ as: 'admin' });
+    await page.waitForSelector('header .cms-change-btn');
+    const look = await page.$eval('header .cms-change-btn', (b) => { const s = getComputedStyle(b); const r = b.getBoundingClientRect(); const h = document.querySelector('header').getBoundingClientRect(); return { text: b.textContent, bg: s.backgroundColor, color: s.color, inHeader: r.top >= h.top && r.bottom <= h.bottom, onScreen: r.right <= innerWidth && r.left >= 0 }; });
+    assert.deepEqual(look, { text: 'Request a Change', bg: 'rgb(164, 91, 60)', color: 'rgb(255, 255, 255)', inHeader: true, onScreen: true });
+    // it stays as the admin moves around the site, and knows which page it is on
+    await page.click('a.textlink[href="/trips"]');
+    await page.waitForFunction(() => location.pathname === '/trips');
+    assert.equal(await page.isVisible('header .cms-change-btn'), true);
+    await page.click('header .cms-change-btn');
+    await page.waitForSelector('dialog.cr[open]');
+    assert.match(await page.inputValue('dialog.cr [name=context]'), /^Hosted tennis trips \(\/trips\)$/);
+    await page.click('.cr-chip:has-text("Copy / Page Content")');
+    await page.fill('#cr-description', 'Reword the intro.');
+    await page.route(`${FAKE}/rest/v1/change_requests*`, (route) => { db.changeRows = (db.changeRows || []).concat([route.request().postDataJSON()]); return route.fulfill({ status: 201, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ id: '99999999-9999-4999-8999-999999999999' }) }); });
+    await page.click('dialog.cr .cms-save');
+    await page.waitForSelector('dialog.cr .cr-done');
+    assert.deepEqual(db.changeRows, [{ category: 'Copy / Page Content', context: 'Hosted tennis trips (/trips)', description: 'Reword the intro.', priority: 'Whenever' }]);
+    await page.click('dialog.cr .cr-ok');
+    // on a phone it is still in the header and on screen
+    const phone = await open({ as: 'admin', viewport: { width: 390, height: 844 } });
+    await phone.page.waitForSelector('header .cms-change-btn');
+    assert.deepEqual(await phone.page.$eval('header .cms-change-btn', (b) => { const r = b.getBoundingClientRect(); return { on: r.left >= 0 && r.right <= innerWidth, noScroll: document.documentElement.scrollWidth <= innerWidth }; }), { on: true, noScroll: true });
+    // logging out takes it away
+    await page.goBack();
+    await page.waitForSelector('.cms-bar');
+    await page.click('button.cms-logout');
+    await page.waitForSelector('header .cms-change-btn', { state: 'detached' });
+    assert.deepEqual(errors, []);
+  });
+
   test('Log out removes the toolbar and the sign-in; the page is the visitor’s again', async () => {
     const { page, db } = await open({ as: 'admin' });
     await editOn(page);

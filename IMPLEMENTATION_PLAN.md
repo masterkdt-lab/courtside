@@ -263,3 +263,24 @@ Supersedes the row details in section 12 where they differ.
 - **Roster** (`supabase/migrations/20261211030000_trip_requests.sql`, applied): `trip_interest` gains `party`, `players`, `note`, `completion_status` and `deposit_status` (`none` / `requested` / `paid`). One person has one row per trip: a "keep me posted" becomes a request. Admins may change the deposit status and nothing else; visitors still cannot read the table.
 - **Studio → Ops & Roster:** a Guest roster card under the Launch Gate, beside the offer: a tally (requests, deposits paid, deposits requested, keeping posted, max guests), requests first with party and a one-click deposit status (No deposit → Deposit requested → Deposit paid), then the people keeping posted.
 - Deposit status is a manual marker. Nothing here takes or checks a payment.
+
+## 18. Club Courtside flow, the two follow-up notes, and Request a Change (KC, 2026-12-11)
+
+**Club Courtside modal** (`public/cms/private-modal.js`), four views in one dialog:
+1. *Form*: Where in the world are you thinking? · First name · Email. Continue saves the inquiry (`private_inquiry_start`), emails the team (`[New] Club Courtside Inquiry — Name (Destination)`) and welcomes the guest by email.
+2. *Welcome to Club Courtside* (photo stays on top): limited places each year, and a green "Share a few more details" link.
+3. *Details* (optional): Is this trip for 2027? · Total group size · How many are 100% ready? · a note. Sending them completes the inquiry (`private_inquiry_complete`), sets the tier, and sends the team a second email (`[Tier A] Private Trip Inquiry — …`).
+4. *Thank you*.
+The continent grid and "Open to anywhere" are gone; their columns stay for old rows. An inquiry without details is a full inquiry, shown in the `/admin` queue as "No details yet".
+
+**48-hour follow-up** (`private_followups_due`, the daily job): now every inquiry still New after 48 hours, with or without details. Two notes:
+- *has details*: thanks them for the extra trip information, which gives them more opportunity to be selected. No link.
+- *no details*: their inquiry is still under review, with a forest-green link, "see if you can give us a little more information", to `https://courtsidetravel.co/?club=<id>.<token>`. The site opens the modal at the details view for that inquiry and removes the token from the address. The link carries no name or email; the token completes that one inquiry, once. Neither note mentions a year.
+
+**Request a Change** (admins only; `public/cms/change-request.js`, table `change_requests`):
+- A terracotta "Request a Change" button in the site header on every page when an admin is signed in (added by `edit-mode.js`, which only loads for a stored sign-in and only acts for an admin), in the `/admin` top bar and beside the change log, and in the Studio bar (which fills in the trip and the tab).
+- The form: Category (Copy / Page Content, Photos / Media, Feature / Layout, Other), Page or trip, What should change, How soon (Whenever / This week / Urgent), optional screenshot (resized, stored under `change-requests/` in the image bucket).
+- Saved with the admin's own sign-in; the database stamps who asked. Then `POST /api/studio-notify { event: 'change', changeId }` emails it to team@courtsidetravel.co and kc@nextwave.bet.
+- The log on `/admin` lists them newest first with a one-click status: New → In progress → Done.
+
+Changed files are Studio's own (`lib/studio.js`, `lib/email-studio.js`), front-end files and one migration (`20261211040000_club_flow_and_change_requests.sql`, applied). No Sheets or mailer file, no new function, no new address.

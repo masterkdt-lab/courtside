@@ -91,3 +91,31 @@ body.cms-edit .card:hover .cms-tools,body.cms-edit .card:focus-within .cms-tools
   .cms-add{min-height:320px}
   .cms-bar{left:10px;bottom:10px}
 }
+
+/* "Request a Change" (public/cms/change-request.js). The trigger is meant to be seen: a filled terracotta button. */
+.cms-change-btn{display:inline-flex;align-items:center;gap:8px;font:600 12px 'DM Sans',Arial,sans-serif;letter-spacing:.2px;padding:10px 16px;border-radius:999px;border:1px solid var(--rust);background:var(--rust);color:#fff;cursor:pointer;white-space:nowrap;text-decoration:none;box-shadow:0 2px 10px #a45b3c40}
+.cms-change-btn:hover{background:#8f4c30;border-color:#8f4c30}
+.cms-change-btn:focus-visible{outline:2px solid var(--green);outline-offset:2px}
+.cms-change-btn::before{content:'';width:7px;height:7px;border-radius:50%;background:#fff}
+header .cms-change-btn{margin-left:6px}
+dialog.cr{width:min(600px,calc(100vw - 28px))}
+.cr-body{padding:6px 24px 22px;overflow:auto;min-height:0}
+.cr-body label{display:block;margin:16px 0 6px;font-size:12px;font-weight:500}
+.cr-body label small{font-weight:400;color:var(--muted)}
+.cr-body input[type=text],.cr-body textarea{display:block;width:100%;box-sizing:border-box;font:inherit;font-size:15px;padding:10px 12px;border:1px solid var(--line);border-radius:3px;background:#fff;color:var(--ink)}
+.cr-body textarea{resize:vertical;min-height:110px;line-height:1.5}
+.cr-set{border:0;padding:0;margin:16px 0 0}
+.cr-set legend{padding:0;font-size:12px;font-weight:500;margin-bottom:8px}
+.cr-chips{display:flex;flex-wrap:wrap;gap:8px}
+.cr-chip{position:relative;display:inline-flex!important;align-items:center;margin:0!important;padding:10px 14px;border:1px solid var(--line);border-radius:3px;background:#fff;font-size:13px!important;font-weight:500!important;cursor:pointer}
+.cr-chip input{position:absolute;opacity:0;width:1px;height:1px}
+.cr-chip:has(input:checked){border-color:var(--green);background:#edf0e8}
+.cr-chip:has(input:focus-visible){outline:2px solid var(--green);outline-offset:2px}
+.cr-shot{display:flex;align-items:center;gap:12px;font-size:13px}
+.cr-shot input[type=file]{font:inherit;font-size:13px;max-width:100%}
+.cr-done{padding:26px 0 10px}
+.cr-done h3{font-family:'Playfair Display',Georgia,serif;font-weight:400;font-size:26px;margin:0 0 8px}
+.cr-done p{font-size:14px;color:var(--muted);margin:0}
+.cr-desc{font-size:13px;color:var(--muted);margin-top:3px;white-space:pre-wrap;max-width:420px}
+@media(max-width:800px){header .cms-change-btn{padding:9px 12px;font-size:11px}}
+
