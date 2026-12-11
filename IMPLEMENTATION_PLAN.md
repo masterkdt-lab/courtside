@@ -236,3 +236,12 @@ Supersedes the row details in section 12 where they differ.
 - A live trip's public page changes only on "Publish changes"; its price, dates and host (the trip's own row) change as soon as they are saved.
 - Hosts are managed in the database for now (no screen to add a pro).
 - Verified: 23 database permission tests, 11 server tests, 12 new browser tests, and one live round trip with a temporary admin (float → build → launch → public page → request → private inquiry → queue), cleaned up afterwards.
+
+## 15. Card layout and Club Courtside (KC, 2026-12-11)
+
+- Nothing sits on the photo any more. The badge (status or host) reads in the eyebrow after the place: `COSTA BLANCA, SPAIN · HOSTED BY KATIE`, `THE MEDITERRANEAN · COMING SOON`. The private card's eyebrow is `BESPOKE · ANYWHERE YOU WANT`.
+- Every card is a column with its footer at the bottom; footers are one height (room for a two-line note), so the divider and the action row are level across a row. Descriptions hold to two lines with an ellipsis; titles are one size and wrap rather than shrink. CSS only (`public/v2.css`), on every page that shows cards and in the Quick Add preview.
+- Coming Soon photos stay softened at rest and return to full colour on hover, press or keyboard focus. No blur.
+- Quick Add notes "about 90 characters · the card shows two lines" and counts as you type; it is guidance, not a limit.
+- The private card is titled **Club Courtside** with the two-sentence description. The modal it opens is unchanged.
+- No server, Sheets or email file was touched in this pass.

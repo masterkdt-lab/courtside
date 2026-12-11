@@ -19,7 +19,11 @@ try { playwright = await import('playwright'); sharp = (await import('sharp')).d
 
 const FAKE = 'https://cms.example.test';
 const CONFIG = `window.COURTSIDE_SUPABASE = { url: '${FAKE}', anonKey: 'anon-key-for-tests-0123456789' };`;
-const BEFORE = JSON.parse(fs.readFileSync(path.join(ROOT, 'tests', 'fixtures', 'trip-cards.before.json'), 'utf8'));
+// The fixture is the hand-written cards from before the CMS. Since the 2026-12-11 polish pass the badge is no longer
+// a pill on the photo: it reads in the eyebrow after the place. Everything else in the card is as it was written.
+const upgrade = (html) => { const badge = (html.match(/<span class="tag image-tag">([^<]*)<\/span>/) || [])[1]; return html.replace(/<span class="tag image-tag">[^<]*<\/span>/, '').replace(/<div class="eyebrow">([^<]*)<\/div>/, (m, place) => `<div class="eyebrow">${place}${badge ? ` · ${badge}` : ''}</div>`); };
+const RAW = JSON.parse(fs.readFileSync(path.join(ROOT, 'tests', 'fixtures', 'trip-cards.before.json'), 'utf8'));
+const BEFORE = { spain: upgrade(RAW.spain), mallorca: upgrade(RAW.mallorca), charleston: upgrade(RAW.charleston) };
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
 const PEOPLE = {
   admin: { id: '00000000-0000-4000-8000-00000000000a', email: 'kasey@example.test' },
@@ -271,10 +275,15 @@ describe('trip cards from Supabase and homepage Edit Mode', { skip: playwright ?
     await page.fill('.cms-form [name=title]', 'Geneva in May');
     await uploadPhoto(page, { name: 'geneva.jpg', mimeType: 'image/jpeg', buffer: PHOTO });
     await page.fill('.cms-form [name=location]', 'SWITZERLAND');
+    assert.match(await page.textContent('.cms-quick label[for=cms-description]'), /about 90 characters · the card shows two lines/);
+    await page.fill('.cms-form [name=description]', 'x'.repeat(120));
+    assert.equal(await page.textContent('#cms-desc-count'), '120 characters · the card will trim this to two lines');
+    assert.ok((await page.$eval('.cms-preview .cardbody p', (p) => Math.round(p.getBoundingClientRect().height / parseFloat(getComputedStyle(p).lineHeight)))) <= 2, 'the preview shows the same two-line hold');
     await page.fill('.cms-form [name=description]', 'Lakeside clay.\nFive easy days.');
-    const pv = await page.evaluate(() => { const p = document.querySelector('.cms-preview'); const live = document.querySelector('[data-trips] .card').getBoundingClientRect().width; const img = p.querySelector('img'); const s = getComputedStyle(img); return { w: p.querySelector('.card').getBoundingClientRect().width, live, h: getComputedStyle(p.querySelector('.card-image')).height, fit: s.objectFit, pos: s.objectPosition, inert: p.inert, kind: p.querySelector('.card').getAttribute('data-kind'), badge: p.querySelector('.image-tag').textContent, html: p.innerHTML }; });
+    assert.equal(await page.textContent('#cms-desc-count'), '30 characters');
+    const pv = await page.evaluate(() => { const p = document.querySelector('.cms-preview'); const live = document.querySelector('[data-trips] .card').getBoundingClientRect().width; const img = p.querySelector('img'); const s = getComputedStyle(img); return { w: p.querySelector('.card').getBoundingClientRect().width, live, h: getComputedStyle(p.querySelector('.card-image')).height, fit: s.objectFit, pos: s.objectPosition, inert: p.inert, kind: p.querySelector('.card').getAttribute('data-kind'), badge: p.querySelector('.eyebrow').textContent, pills: p.querySelectorAll('.image-tag').length, html: p.innerHTML }; });
     assert.equal(Math.round(pv.w), Math.round(pv.live), 'the preview is a real card wide');
-    assert.deepEqual({ h: pv.h, fit: pv.fit, pos: pv.pos, inert: pv.inert, kind: pv.kind, badge: pv.badge }, { h: '245px', fit: 'cover', pos: '50% 35%', inert: true, kind: 'soon', badge: 'COMING SOON' });
+    assert.deepEqual({ h: pv.h, fit: pv.fit, pos: pv.pos, inert: pv.inert, kind: pv.kind, badge: pv.badge, pills: pv.pills }, { h: '245px', fit: 'cover', pos: '50% 35%', inert: true, kind: 'soon', badge: 'SWITZERLAND · COMING SOON', pills: 0 });
     await page.click('.cms-sizes [data-size=phone]');
     assert.deepEqual(await page.$eval('.cms-preview', (p) => ({ w: Math.round(p.querySelector('.card').getBoundingClientRect().width), h: getComputedStyle(p.querySelector('.card-image')).height })), { w: 351, h: '260px' });
     await page.click('.cms-sizes [data-size=desktop]');
@@ -474,8 +483,8 @@ describe('trip cards from Supabase and homepage Edit Mode', { skip: playwright ?
     const head = await page.$eval('.trip-head-actions', (a) => { const link = a.querySelector('a.textlink').getBoundingClientRect(); const b = [...a.querySelectorAll('.trip-arrows button')].map((x) => x.getBoundingClientRect()); const h2 = document.querySelector('[data-trips-section] h2').getBoundingClientRect(); return { afterLink: b[0].left > link.right, sameRow: Math.abs((b[0].top + b[0].height / 2) - (link.top + link.height / 2)) < 14, inHeader: b[0].bottom <= h2.bottom + 2, round: getComputedStyle(a.querySelector('button')).borderRadius, size: Math.round(b[0].width), faded: getComputedStyle(a.querySelector('.trip-prev')).opacity }; });
     assert.deepEqual(head, { afterLink: true, sameRow: true, inHeader: true, round: '50%', size: 40, faded: '0.32' });
     // the private card: the same card, the same crop, a link to /private-groups
-    const priv = await page.$eval('[data-trip-fixed]', (c) => { const i = c.querySelector('img'); const s = getComputedStyle(i); return { href: c.querySelector('a').getAttribute('href'), whole: c.firstElementChild.tagName, badge: c.querySelector('.image-tag').textContent, eyebrow: c.querySelector('.eyebrow').textContent, title: c.querySelector('h3').textContent, text: c.querySelector('p').textContent, foot: [...c.querySelectorAll('.cardfoot span')].map((x) => x.textContent), src: i.getAttribute('src'), h: getComputedStyle(c.querySelector('.card-image')).height, fit: s.objectFit, pos: s.objectPosition, loaded: i.naturalWidth, id: c.getAttribute('data-trip-id') }; });
-    assert.deepEqual(priv, { href: '/private-groups', whole: 'A', badge: 'BESPOKE', eyebrow: 'ANYWHERE YOU WANT', title: 'Make your own private trip', text: 'Have a group and a destination in mind? Tell us where and when—we’ll handle the courts, the pro, and the stay.', foot: ['Private groups', 'Start a trip ↗'], src: '/assets/private-trip.jpg', h: '245px', fit: 'cover', pos: '50% 35%', loaded: 1080, id: null });
+    const priv = await page.$eval('[data-trip-fixed]', (c) => { const i = c.querySelector('img'); const s = getComputedStyle(i); return { href: c.querySelector('a').getAttribute('href'), whole: c.firstElementChild.tagName, pills: c.querySelectorAll('.image-tag, .tag').length, eyebrow: c.querySelector('.eyebrow').textContent, title: c.querySelector('h3').textContent, text: c.querySelector('p').textContent, foot: [...c.querySelectorAll('.cardfoot span')].map((x) => x.textContent), src: i.getAttribute('src'), h: getComputedStyle(c.querySelector('.card-image')).height, fit: s.objectFit, pos: s.objectPosition, loaded: i.naturalWidth, id: c.getAttribute('data-trip-id') }; });
+    assert.deepEqual(priv, { href: '/private-groups', whole: 'A', pills: 0, eyebrow: 'BESPOKE · ANYWHERE YOU WANT', title: 'Club Courtside', text: 'Exclusive off-menu weeks for those wanting a private, tailored stay. Anywhere in the world, with the tennis pro and people of your choosing.', foot: ['Private groups', 'Start a trip ↗'], src: '/assets/private-trip.jpg', h: '245px', fit: 'cover', pos: '50% 35%', loaded: 1080, id: null });
     // arrows move one card at a time and disappear at the ends
     await page.click('.trip-next');
     await page.waitForFunction(() => { const r = document.querySelector('[data-trips-row]'); return r.scrollLeft >= r.scrollWidth - r.clientWidth - 2; });
@@ -547,24 +556,47 @@ describe('trip cards from Supabase and homepage Edit Mode', { skip: playwright ?
     assert.deepEqual(await grid.page.$$eval('[data-trips] > .card', (c) => c.map((x) => x.getAttribute('data-trip'))), ['early-soon', 'spanish-offseason', 'mallorca', 'geneva-live', 'charleston']);
   });
 
-  test('visual hierarchy: live and private cards are full colour with a dark badge and a hover lift; Coming Soon is softened, recessed and does not zoom', async () => {
+  test('visual hierarchy: live and Club Courtside cards are full colour and lift on hover; Coming Soon is softened and recessed, and comes back to full colour under the pointer', async () => {
     const { page } = await open();
-    const look = (sel) => page.$eval(sel, (c) => { const i = getComputedStyle(c.querySelector('img')); const t = getComputedStyle(c.querySelector('.image-tag')); const s = getComputedStyle(c); return { filter: i.filter, bg: s.backgroundColor, badgeBg: t.backgroundColor, badgeColor: t.color, pill: parseFloat(t.borderRadius) > 100, cursor: s.cursor, h: getComputedStyle(c.querySelector('.card-image')).height, pos: i.objectPosition }; });
-    const live = { filter: 'none', bg: 'rgb(255, 253, 248)', badgeBg: 'rgb(38, 56, 44)', badgeColor: 'rgb(255, 255, 255)', pill: true, cursor: 'auto', h: '245px', pos: '50% 35%' };
-    assert.deepEqual(await look('[data-trip="spanish-offseason"]'), live);
-    assert.deepEqual(await look('[data-trip-fixed]'), live);
-    const soon = await look('[data-trip="mallorca"]');
-    assert.deepEqual({ ...soon, badgeBg: 0 }, { filter: 'saturate(0.55) brightness(0.97)', bg: 'rgb(242, 239, 231)', badgeBg: 0, badgeColor: 'rgb(109, 105, 94)', pill: true, cursor: 'pointer', h: '245px', pos: '50% 35%' });
-    assert.match(soon.badgeBg, /^rgba\(239, 235, 226, 0\.7/);
-    // hover: live lifts and zooms to 1.03; coming soon stays still
+    const look = (sel) => page.$eval(sel, (c) => { const i = getComputedStyle(c.querySelector('img')); const s = getComputedStyle(c); return { filter: i.filter, bg: s.backgroundColor, pills: c.querySelectorAll('.image-tag, .tag').length, eyebrow: c.querySelector('.eyebrow').textContent, cursor: s.cursor, h: getComputedStyle(c.querySelector('.card-image')).height, pos: i.objectPosition }; });
+    assert.deepEqual(await look('[data-trip="spanish-offseason"]'), { filter: 'none', bg: 'rgb(255, 253, 248)', pills: 0, eyebrow: 'COSTA BLANCA, SPAIN · HOSTED BY KATIE', cursor: 'auto', h: '245px', pos: '50% 35%' });
+    assert.deepEqual(await look('[data-trip-fixed]'), { filter: 'none', bg: 'rgb(255, 253, 248)', pills: 0, eyebrow: 'BESPOKE · ANYWHERE YOU WANT', cursor: 'auto', h: '245px', pos: '50% 35%' });
+    assert.deepEqual(await look('[data-trip="mallorca"]'), { filter: 'saturate(0.55) brightness(0.97)', bg: 'rgb(242, 239, 231)', pills: 0, eyebrow: 'THE MEDITERRANEAN · COMING SOON', cursor: 'pointer', h: '245px', pos: '50% 35%' });
+    // hover: live lifts and zooms to 1.03; coming soon stays still but regains its colour, with no blur anywhere
     await page.hover('[data-trip="spanish-offseason"] h3');
     await page.waitForFunction(() => { const c = document.querySelector('[data-trip="spanish-offseason"]'); return getComputedStyle(c).boxShadow !== 'none' && getComputedStyle(c.querySelector('img')).transform === 'matrix(1.03, 0, 0, 1.03, 0, 0)'; });
     await page.hover('[data-trip="mallorca"] h3');
-    await page.waitForTimeout(500);
-    assert.deepEqual(await page.$eval('[data-trip="mallorca"]', (c) => ({ shadow: getComputedStyle(c).boxShadow, zoom: getComputedStyle(c.querySelector('img')).transform })), { shadow: 'none', zoom: 'none' });
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('[data-trip="mallorca"] img')).filter === 'saturate(1) brightness(1)');
+    assert.deepEqual(await page.$eval('[data-trip="mallorca"]', (c) => ({ shadow: getComputedStyle(c).boxShadow, zoom: getComputedStyle(c.querySelector('img')).transform, blur: /blur/.test(getComputedStyle(c.querySelector('img')).filter + getComputedStyle(c).backdropFilter) })), { shadow: 'none', zoom: 'none', blur: false });
+    await page.hover('[data-trips-section] h2');
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('[data-trip="mallorca"] img')).filter === 'saturate(0.55) brightness(0.97)');
     // the same hierarchy on /trips
     const grid = await open({ at: '/trips' });
     assert.equal((await grid.page.$eval('[data-trip="mallorca"] img', (i) => getComputedStyle(i).filter)), 'saturate(0.55) brightness(0.97)');
+  });
+
+  test('card layout: footers sit level across a row, descriptions hold to two lines, titles are one size', async () => {
+    for (const [w, h] of [[1440, 900], [1280, 720]]) {
+      const { page, db } = await open({ viewport: { width: w, height: h } });
+      db.trips[1].description = '';                                   // no description at all
+      db.trips[2].description = 'A very long description that keeps going well past what two lines can hold on a card, with more words, and then some more words after that, and still more, until it would be four or five lines if nothing stopped it.';
+      db.trips[2].title = 'A deliberately long title that wraps onto a second line';
+      await page.evaluate(() => window.courtsideTrips.refresh());
+      const m = await page.$$eval('[data-trips-row] > .card', (cards) => cards.map((c) => { const foot = c.querySelector('.cardfoot').getBoundingClientRect(); const p = c.querySelector('.cardbody p'); const lh = parseFloat(getComputedStyle(p).lineHeight); const r = c.getBoundingClientRect(); return { slug: c.getAttribute('data-trip'), footTop: Math.round(foot.top), footBottom: Math.round(foot.bottom), cardBottom: Math.round(r.bottom), cardH: Math.round(r.height), lines: Math.round(p.getBoundingClientRect().height / lh), clipped: p.scrollHeight > p.clientHeight + 1, title: getComputedStyle(c.querySelector('h3')).fontSize }; }));
+      assert.equal(new Set(m.map((x) => x.footTop)).size, 1, `${w}: the divider above every footer is on one line (${m.map((x) => x.footTop)})`);
+      assert.equal(new Set(m.map((x) => x.cardH)).size, 1, `${w}: cards are one height`);
+      assert.ok(m.every((x) => x.lines <= 2), `${w}: no description shows more than two lines (${m.map((x) => x.lines)})`);
+      assert.equal(m.find((x) => x.slug === 'charleston').clipped, true, 'the long one is trimmed');
+      assert.equal(new Set(m.map((x) => x.title)).size, 1, 'titles are one size; a long one wraps instead of shrinking');
+      assert.ok(m.every((x) => x.cardBottom - x.footBottom === m[0].cardBottom - m[0].footBottom));
+    }
+    // the same on the /trips grid and on a phone
+    const grid = await open({ at: '/trips' });
+    const tops = await grid.page.$$eval('[data-trips] > .card .cardfoot', (f) => f.map((x) => Math.round(x.getBoundingClientRect().top)));
+    assert.equal(new Set(tops).size, 1, '/trips: footers level');
+    const phone = await open({ viewport: { width: 390, height: 844 } });
+    const pm = await phone.page.$$eval('[data-trips-row] > .card', (cards) => cards.map((c) => { const p = c.querySelector('.cardbody p'); return { h: Math.round(c.getBoundingClientRect().height), lines: Math.round(p.getBoundingClientRect().height / parseFloat(getComputedStyle(p).lineHeight)), foot: Math.round(c.getBoundingClientRect().bottom - c.querySelector('.cardfoot').getBoundingClientRect().bottom) }; }));
+    assert.ok(new Set(pm.map((x) => x.h)).size === 1 && pm.every((x) => x.lines <= 2) && new Set(pm.map((x) => x.foot)).size === 1, `phone: ${JSON.stringify(pm)}`);
   });
 
   test('Coming Soon → the interest dialog: opens from anywhere on the card, saves first name + email for that trip, then confirms', async () => {

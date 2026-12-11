@@ -159,17 +159,28 @@ html.cs-popup-open{overflow:hidden}
 .trip-arrows button:focus-visible{outline:2px solid var(--green);outline-offset:2px}
 .trip-arrows .trip-prev svg{transform:rotate(180deg)}
 
-/* Card hierarchy (data-kind is written by courtsideTrips.card()). Live trips and the private-trip card are the
-   ones a visitor can act on: full colour, a dark badge, a lift on hover. Coming Soon cards are teasers: softer
-   photo, quiet badge, a slightly recessed surface, no zoom. Sizes, spacing and the image crop are untouched. */
-.card[data-kind]{transition:box-shadow .25s ease,transform .25s ease}
+/* Card hierarchy and layout (data-kind is written by courtsideTrips.card()). Live trips and the Club Courtside card
+   are the ones a visitor can act on: full colour and a lift on hover. Coming Soon cards are teasers: a softer photo
+   that comes back to full colour under the pointer or a finger, a slightly recessed surface, no zoom. Nothing sits
+   on the photo; status and host read in the eyebrow line. The image crop is untouched.
+   Every card is a column whose footer is pushed to the bottom, and its description is held to two lines, so the
+   divider and the action row sit level across a row whatever the copy length. Title size is the same on all. */
+.card[data-kind]{display:flex;flex-direction:column;transition:box-shadow .25s ease,transform .25s ease}
+.card[data-kind]>a{display:flex;flex-direction:column;flex:1 1 auto;min-height:0}
+.card[data-kind] .card-image{flex:none}
+.card[data-kind] .cardbody{display:flex;flex-direction:column;flex:1 1 auto}
+.card[data-kind] .cardbody .eyebrow{line-height:1.6}
+.card[data-kind] .cardbody p{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;margin-bottom:22px}
+/* The footer is as tall as a two-line note on every card (Spain's wraps; most do not), so the divider is level too. */
+.card[data-kind] .cardfoot{margin-top:auto;min-height:58px;align-items:flex-start;gap:14px}
+.card[data-kind] .cardfoot>:last-child{flex:none;white-space:nowrap}
+.card[data-kind] .cardfoot>:first-child{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}
 .card[data-kind=live]{background:#fffdf8}
 .card[data-kind=live]:hover{box-shadow:0 14px 32px #302c2424;transform:translateY(-2px)}
 .card[data-kind=live] a:hover img{transform:scale(1.03)}
-.card[data-kind=live] .image-tag{background:#26382c;color:#fff;border-radius:999px;padding:6px 12px}
 .card[data-kind=soon]{background:#f2efe7;border-color:#e4e0d5;cursor:pointer}
-.card[data-kind=soon] img{filter:saturate(.55) brightness(.97);transform:none!important;transition:none}
-.card[data-kind=soon] .image-tag{background:#efebe2c7;color:#6d695e;border-radius:999px;padding:6px 12px;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+.card[data-kind=soon] img{filter:saturate(.55) brightness(.97);transform:none!important;transition:filter .45s ease}
+.card[data-kind=soon]:hover img,.card[data-kind=soon]:active img,.card[data-kind=soon]:focus-within img{filter:saturate(1) brightness(1)}
 .card[data-kind=soon] h3{color:#48443b}
 .cms-preview .card[data-kind]{transform:none;box-shadow:none;cursor:default}
 
@@ -209,7 +220,7 @@ dialog.trip-interest .btn[disabled]{opacity:.6;cursor:progress}
   .ti-body{padding:26px 22px 24px;overflow:visible}
   .ti-body h2{font-size:28px}
 }
-@media(prefers-reduced-motion:reduce){.grid.trip-scroller{scroll-behavior:auto}.card[data-kind],.trip-row::before,.trip-row::after{transition:none}.card[data-kind=live]:hover{transform:none}}
+@media(prefers-reduced-motion:reduce){.grid.trip-scroller{scroll-behavior:auto}.card[data-kind],.card[data-kind=soon] img,.trip-row::before,.trip-row::after{transition:none}.card[data-kind=live]:hover{transform:none}}
 
 /* The private-experience modal (public/cms/private-modal.js): the soft-launch form's look (ivory surface, serif
    headline, roomy inputs, thin-bordered choice cards) with a three-part progress line across the top. */

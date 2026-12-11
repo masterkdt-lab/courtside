@@ -121,7 +121,7 @@ describe('Real page addresses and consent (mock store)', { skip: playwright ? fa
     assert.match(await mainText(page), /A LONG-TERM AMBITION/);
     await visit(page, '/trips');
     assert.match(await mainText(page), /More journeys coming soon\./);
-    assert.equal(await page.locator('#main .image-tag', { hasText: 'COMING SOON' }).count(), 2);
+    assert.equal(await page.locator('#main .card .eyebrow', { hasText: 'COMING SOON' }).count(), 2); // the status reads in the eyebrow (2026-12-11), not on the photo
     assert.deepEqual(page.errors(), []);
     // The real ID is configured (KC, 2026-11-09): the banner and Cookie settings are present, and still
     // nothing is requested from Google until the visitor clicks Allow.

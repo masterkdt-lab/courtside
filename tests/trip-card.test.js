@@ -11,7 +11,11 @@ import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const BEFORE = JSON.parse(fs.readFileSync(path.join(ROOT, 'tests', 'fixtures', 'trip-cards.before.json'), 'utf8'));
+// The fixture is the hand-written cards from before the CMS. Since the 2026-12-11 polish pass the badge is no longer
+// a pill on the photo: it reads in the eyebrow after the place. Everything else in the card is as it was written.
+const upgrade = (html) => { const badge = (html.match(/<span class="tag image-tag">([^<]*)<\/span>/) || [])[1]; return html.replace(/<span class="tag image-tag">[^<]*<\/span>/, '').replace(/<div class="eyebrow">([^<]*)<\/div>/, (m, place) => `<div class="eyebrow">${place}${badge ? ` · ${badge}` : ''}</div>`); };
+const RAW = JSON.parse(fs.readFileSync(path.join(ROOT, 'tests', 'fixtures', 'trip-cards.before.json'), 'utf8'));
+const BEFORE = { spain: upgrade(RAW.spain), mallorca: upgrade(RAW.mallorca), charleston: upgrade(RAW.charleston) };
 const SRC = fs.readFileSync(path.join(ROOT, 'public', 'cms', 'trips.js'), 'utf8');
 
 function load(config = { url: '', anonKey: '' }) {
@@ -21,7 +25,9 @@ function load(config = { url: '', anonKey: '' }) {
 }
 const strip = (html) => html.replace(/ data-(trip|trip-id|kind)="[^"]*"/g, '');
 
-test('the three launch cards are written exactly as before the CMS', () => {
+test('the three launch cards are written as before the CMS, with the badge moved from the photo into the eyebrow', () => {
+  assert.ok(RAW.spain.includes('<span class="tag image-tag">HOSTED BY KATIE</span>') && BEFORE.spain.includes('<div class="eyebrow">COSTA BLANCA, SPAIN · HOSTED BY KATIE</div>') && !BEFORE.spain.includes('image-tag'));
+  assert.ok(BEFORE.mallorca.includes('<div class="eyebrow">THE MEDITERRANEAN · COMING SOON</div>'));
   const T = load();
   const [spain, mallorca, charleston] = T.list();
   assert.equal(strip(T.card(spain)), BEFORE.spain);
@@ -74,8 +80,9 @@ test('row(): live trips, then the permanent private-trip card, then Coming Soon;
   const html = strip(T.row());
   assert.ok(html.includes(`${BEFORE.spain}<article class="card" data-trip-fixed><a href="/private-groups">`), 'Spain (live) first, then the private card');
   assert.ok(html.endsWith(`</a></article>${BEFORE.mallorca}${BEFORE.charleston}</div></div>`), 'then the Coming Soon cards, in their own order');
-  assert.match(html, /<img src="\/assets\/private-trip\.jpg" alt="[^"]+"><span class="tag image-tag">BESPOKE<\/span>/);
-  assert.match(html, /<div class="eyebrow">ANYWHERE YOU WANT<\/div><h3>Make your own private trip<\/h3><p class="muted">Have a group and a destination in mind\? Tell us where and when—we’ll handle the courts, the pro, and the stay\.<\/p>/);
+  assert.match(html, /<div class="card-image"><img src="\/assets\/private-trip\.jpg" alt="[^"]+"><\/div>/);
+  assert.match(html, /<div class="eyebrow">BESPOKE · ANYWHERE YOU WANT<\/div><h3>Club Courtside<\/h3><p class="muted">Exclusive off-menu weeks for those wanting a private, tailored stay\. Anywhere in the world, with the tennis pro and people of your choosing\.<\/p>/);
+  assert.ok(!html.includes('image-tag'), 'no pill on any photo');
   assert.match(html, /<span>Private groups<\/span><span>Start a trip ↗<\/span>/);
   assert.ok(!/<button/.test(html), 'no arrows over the cards');
   assert.match(T.rowControls(), /^<div class="trip-arrows" hidden><button[^>]*class="trip-prev"[^>]*aria-label="Previous trips" disabled>.*<button[^>]*class="trip-next"[^>]*aria-label="More trips">/);

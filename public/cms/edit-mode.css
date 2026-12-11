@@ -57,6 +57,8 @@ body.cms-edit .card:hover .cms-tools,body.cms-edit .card:focus-within .cms-tools
 .cms-thumb{flex:none;width:64px;height:48px;border-radius:3px;background:var(--pale) center/cover no-repeat}
 .cms-file-note{margin:6px 0 0;font-size:12px;color:var(--muted);min-height:18px}
 .cms-file-note.error{color:#b3261e}
+.cms-count{margin:6px 0 0;font-size:12px;color:var(--muted);min-height:18px}
+.cms-count.over{color:#a45b3c}
 .cms-dialog details{margin-top:18px;border-top:1px solid var(--line);padding-top:4px}
 .cms-dialog summary{padding:10px 0 2px;font-size:12px;font-weight:500;cursor:pointer;color:var(--green)}
 .cms-preview-head{width:100%;display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;font-size:10px;letter-spacing:2px;text-transform:uppercase;font-weight:700;color:var(--green)}

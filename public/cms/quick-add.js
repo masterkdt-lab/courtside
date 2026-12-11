@@ -191,7 +191,8 @@
         '<div class="cms-drop cms-photo-btn" tabindex="0" role="button"><span class="cms-thumb"></span><span><strong>' + (isNew ? 'Add a photo' : 'Change the photo') + '</strong>Upload one, or pick from the Courtside Library.</span></div>' +
         field('title', 'Title', trip ? trip.title : '', 60) +
         field('location', 'Location', trip ? trip.location : '', 60, { hint: 'the small line above the title' }) +
-        field('description', 'Short description', trip ? trip.description : '', 220, { area: true, hint: 'press Enter for a new line' }) +
+        field('description', 'Short description', trip ? trip.description : '', 220, { area: true, hint: 'about 90 characters · the card shows two lines' }) +
+        '<p class="cms-count" id="cms-desc-count" aria-live="polite"></p>' +
         field('dates_text', 'Dates', trip ? (trip.dates_text || '') : '', 80, { hint: 'optional, e.g. May 3 – 9, 2027' }) +
         (trip && trip.slug ? '<p class="cms-more"><a href="/admin/trips/' + esc(trip.slug) + '">Open Studio →</a> for the trip page, pricing, host and launch.</p>' : '') +
       '</div><div class="cms-preview-col">' +
@@ -224,6 +225,10 @@
       var shown = trip && trip.page_kind === 'custom' ? Object.assign({}, trip) : { stage: trip ? trip.stage : 'teaser', whole_card_link: !!live, badge: live ? trip.badge : 'COMING SOON', footer_note: v.dates_text || (live ? 'Dates on request' : 'Register your interest'), cta_label: live ? 'Explore the trip ↗' : 'Keep me posted ↗', inquiry_url: live ? trip.inquiry_url : '#/waitlist' };
       preview.innerHTML = T.card(Object.assign(shown, { slug: trip ? trip.slug : 'preview', title: v.title || 'Trip title', location: v.location, description: v.description, image_url: photo ? photo.url : '', image_alt: v.title }), { preview: true });
       d.querySelector('.cms-thumb').style.backgroundImage = photo ? 'url("' + photo.url + '")' : '';
+      // Guidance, not a limit: the card holds two lines (about 90 characters) and trims the rest with an ellipsis.
+      var n = v.description.length, count = d.querySelector('#cms-desc-count');
+      count.textContent = n ? n + ' characters' + (n > 90 ? ' · the card will trim this to two lines' : '') : '';
+      count.className = 'cms-count' + (n > 90 ? ' over' : '');
     }
     function close(force) {
       if (busy) return;

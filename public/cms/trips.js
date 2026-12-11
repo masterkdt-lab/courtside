@@ -54,9 +54,11 @@
     var t = trip || {};
     var src = safeImage(t.image_url, !!opts.preview);
     var href = esc(safeLink(t.inquiry_url));
-    var image = '<div class="card-image">' + (src ? '<img src="' + esc(src) + '" alt="' + esc(t.image_alt) + '">' : '') +
-      (t.badge ? '<span class="tag image-tag">' + esc(t.badge) + '</span>' : '') + '</div>';
-    var top = '<div class="eyebrow">' + esc(t.location) + '</div><h3>' + esc(t.title) + '</h3><p class="muted">' + lines(t.description) + '</p>';
+    // Nothing sits on the photo. The trip's status or host (its badge) reads in the small line above the title,
+    // after the place: "COSTA BLANCA, SPAIN · HOSTED BY KATIE", "THE MEDITERRANEAN · COMING SOON".
+    var image = '<div class="card-image">' + (src ? '<img src="' + esc(src) + '" alt="' + esc(t.image_alt) + '">' : '') + '</div>';
+    var eyebrow = t.eyebrow != null ? String(t.eyebrow) : [t.location, t.badge].filter(function (x) { return String(x == null ? '' : x).trim() !== ''; }).join(' · ');
+    var top = '<div class="eyebrow">' + esc(eyebrow) + '</div><h3>' + esc(t.title) + '</h3><p class="muted">' + lines(t.description) + '</p>';
     // data-kind drives the look (public/v2.css): "live" = a trip you can act on now (the whole card is its link),
     // "soon" = a Coming Soon teaser (softer photo, opens the interest form instead of navigating).
     var attrs = ' data-trip="' + esc(t.slug) + '"' + (t.id ? ' data-trip-id="' + esc(t.id) + '"' : '') + ' data-kind="' + (isLive(t) ? 'live' : 'soon') + '"';
@@ -86,10 +88,10 @@
   function find(slug) { for (var i = 0; i < trips.length; i++) if (trips[i].slug === slug) return trips[i]; return null; }
   function cards() { return trips.map(function (t) { return card(t); }).join(''); }
   function grid() { return '<div class="grid" data-trips' + (settled ? '' : ' data-trips-pending') + '>' + cards() + '</div>'; }
-  // The "Make your own private trip" card: on the homepage row for every visitor, always. Not a trip and not in
+  // The "Club Courtside" card (private trips): on the homepage row for every visitor, always. Not a trip and not in
   // the database: it is the door to /private-groups. Written by card() like every other card, so it has the same
   // shape and the same crop.
-  var PRIVATE_TRIP = { slug: 'private-trip', title: 'Make your own private trip', location: 'ANYWHERE YOU WANT', description: 'Have a group and a destination in mind? Tell us where and when—we’ll handle the courts, the pro, and the stay.', badge: 'BESPOKE', footer_note: 'Private groups', cta_label: 'Start a trip ↗', inquiry_url: '/private-groups', whole_card_link: true, image_url: '/assets/private-trip.jpg', image_alt: 'Friends sharing a long outdoor dinner table at dusk' };
+  var PRIVATE_TRIP = { slug: 'private-trip', title: 'Club Courtside', eyebrow: 'BESPOKE · ANYWHERE YOU WANT', location: 'ANYWHERE YOU WANT', description: 'Exclusive off-menu weeks for those wanting a private, tailored stay. Anywhere in the world, with the tennis pro and people of your choosing.', badge: 'BESPOKE', footer_note: 'Private groups', cta_label: 'Start a trip ↗', inquiry_url: '/private-groups', whole_card_link: true, image_url: '/assets/private-trip.jpg', image_alt: 'Friends sharing a long outdoor dinner table at dusk' };
   function privateCard() { return card(PRIVATE_TRIP).replace('<article class="card"', '<article class="card" data-trip-fixed'); }
   // The homepage row's order: trips you can book now, then the private-trip card, then the Coming Soon teasers.
   // Each group keeps the database's own order (display_order).
