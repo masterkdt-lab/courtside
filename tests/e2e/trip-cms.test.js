@@ -595,14 +595,15 @@ describe('trip cards from Supabase and homepage Edit Mode', { skip: playwright ?
       1920: { hero: 300, photo: 1710, heading: 356, headRight: 1564, card: 356, cardW: 386, news: [96, 1824], footL: 96 },
       2560: { hero: 620, photo: 2030, heading: 708, headRight: 1852, card: 708, cardW: 365, news: [128, 2432], footL: 128 },
     };
-    // The header: at the window's 5vw gutters below 1440px (as before); from 1440px up, at the section's bounds.
-    const HEADER = { 390: [20, 371], 1024: [51, 973], 1280: [64, 1216], 1360: [68, 1292], 1440: [92, 1348], 1512: [132, 1380], 1920: [356, 1564], 2560: [708, 1852] };
+    // The header: at the window's 5vw gutters below 1600px (as before, a 14-inch laptop at 1512px included); from
+    // 1600px up, at the section's bounds.
+    const HEADER = { 390: [20, 371], 1024: [51, 973], 1280: [64, 1216], 1360: [68, 1292], 1440: [72, 1368], 1512: [76, 1436], 1920: [356, 1564], 2560: [708, 1852] };
     for (const [w, want] of Object.entries(BODY)) {
       const { page } = await open({ viewport: { width: Number(w), height: 900 } });
       const e = await edges(page);
       assert.deepEqual({ hero: e.hero, photo: e.photo, heading: e.heading, headRight: e.headRight, card: e.card, cardW: e.cardW, news: e.news, footL: e.footL }, want, `${w}px: the body is unchanged`);
       assert.deepEqual([e.logo, e.nav], HEADER[w], `${w}px: header edges`);
-      if (Number(w) >= 1440) assert.deepEqual([e.logo, e.nav], [e.heading, e.headRight], `${w}px: the logo sits above the section heading and the navigation above the section link`);
+      if (Number(w) >= 1600) assert.deepEqual([e.logo, e.nav], [e.heading, e.headRight], `${w}px: the logo sits above the section heading and the navigation above the section link`);
       assert.deepEqual({ overflow: e.overflow, line: e.headerLine, h: e.headerH }, { overflow: 0, line: Number(w), h: Number(w) <= 800 ? 80 : 93 }, `${w}px: no sideways scroll; the header’s band still spans the window at its usual height`);
     }
   });

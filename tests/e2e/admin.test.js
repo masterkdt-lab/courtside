@@ -90,15 +90,45 @@ describe('/admin (trip CMS sign-in)', { skip: playwright ? false : 'playwright i
     await srv?.close();
   });
 
-  test('is served at /admin only, is noindex, and is not linked from the public pages, the sitemap or robots.txt', async () => {
+  test('is served at /admin only and is noindex; the one way in from the site is the footer’s “Dashboard” link (2026-12-11), marked nofollow', async () => {
     const res = await http(srv.base, '/admin');
     assert.equal(res.status, 200);
     assert.match(res.text, NOINDEX);
     assert.equal((await http(srv.base, '/admin.html')).status, 404);
-    for (const p of ['/', '/trips', '/hosts/katie', '/about', '/sitemap.xml', '/robots.txt', '/pages.js', '/app.js']) {
+    for (const p of ['/', '/trips', '/trips/spanish-offseason', '/hosts/katie', '/about', '/apply', '/invite', '/spain', '/private-groups', '/privacy']) {
       const body = (await http(srv.base, p)).text;
-      assert.ok(!/["'/]admin\b/.test(body), `${p} does not mention /admin`);
+      const links = body.match(/<a\b[^>]*href="\/admin"[^>]*>[^<]*<\/a>/g) || [];
+      assert.deepEqual(links, ['<a href="/admin" rel="nofollow">Dashboard</a>'], `${p}: exactly one link to /admin, in the footer`);
+      assert.match(body, /<div class="footlinks"><a href="\/about">About Courtside<\/a><a href="\/privacy">Privacy<\/a><a href="\/admin" rel="nofollow">Dashboard<\/a><\/div>/, `${p}: with the other utility links`);
+      assert.ok(!/<nav[\s\S]*?\/admin[\s\S]*?<\/nav>/.test(body), `${p}: not in the navigation`);
     }
+    for (const p of ['/sitemap.xml', '/robots.txt', '/pages.js', '/app.js']) assert.ok(!/["'/]admin\b/.test((await http(srv.base, p)).text), `${p} does not mention /admin`);
+  });
+
+  test('the footer’s Dashboard link sits with the other utility links, in their style, and opens the sign-in', async () => {
+    const context = await browser.newContext({ baseURL: srv.base, viewport: { width: 1440, height: 900 } });
+    contexts.add(context);
+    await context.route('**/cms/supabase-config.js', (route) => route.fulfill({ status: 200, contentType: 'text/javascript', body: CONFIG }));
+    await context.route((url) => !url.href.startsWith(srv.base), (route) => route.abort());
+    const page = await context.newPage();
+    await page.goto('/about');
+    await page.waitForSelector('.foot .footlinks a[href="/admin"]');
+    const look = await page.$$eval('.foot .footlinks > *', (els) => els.map((e) => { const s = getComputedStyle(e); const r = e.getBoundingClientRect(); return { text: e.textContent, size: s.fontSize, color: s.color, top: Math.round(r.top + r.height / 2) }; }));
+    assert.deepEqual(look.map((l) => l.text), ['About Courtside', 'Privacy', 'Dashboard', 'Cookie settings']);
+    assert.equal(new Set(look.map((l) => `${l.size} ${l.color}`)).size, 1, 'same size and colour as the links beside it');
+    assert.ok(Math.max(...look.map((l) => l.top)) - Math.min(...look.map((l) => l.top)) <= 2, 'on one line');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    await page.click('.foot .footlinks a[href="/admin"]');
+    await page.waitForSelector('#view-signin:not([hidden])');
+    assert.equal(new URL(page.url()).pathname, '/admin');
+    // and on a phone the footer still fits
+    const phone = await browser.newContext({ baseURL: srv.base, viewport: { width: 390, height: 844 } });
+    contexts.add(phone);
+    await phone.route((url) => !url.href.startsWith(srv.base), (route) => route.abort());
+    const pp = await phone.newPage();
+    await pp.goto('/');
+    await pp.waitForSelector('.foot .footlinks a[href="/admin"]');
+    assert.deepEqual(await pp.$eval('.foot .footlinks a[href="/admin"]', (a) => { const r = a.getBoundingClientRect(); return { inside: r.left >= 0 && r.right <= innerWidth, noScroll: document.documentElement.scrollWidth <= innerWidth }; }), { inside: true, noScroll: true });
   });
 
   test('the config in the repository holds only a publishable key, and with an empty config the page says sign-in is not set up', async () => {

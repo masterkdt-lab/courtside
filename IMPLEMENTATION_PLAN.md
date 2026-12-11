@@ -287,4 +287,8 @@ Changed files are Studio's own (`lib/studio.js`, `lib/email-studio.js`), front-e
 
 ## 19. Wide screens: header only (KC, 2026-12-11)
 
-The 1280px page frame tried earlier the same day was rolled back at KC's request: the hero, its photo's bleed to the window edge, the cards, the newsletter band and the footer are exactly as they were at every width. One rule remains (`public/v2.css`): from 1440px up the header's logo and navigation come in from the window's edges to the bounds of the full-width sections, so the logo sits above the section headings and the navigation above the section links. The header's background and rule still span the window. Below 1440px the header is unchanged.
+The 1280px page frame tried earlier the same day was rolled back at KC's request: the hero, its photo's bleed to the window edge, the cards, the newsletter band and the footer are exactly as they were at every width. One rule remains (`public/v2.css`): from 1600px up the header's logo and navigation come in from the window's edges to the bounds of the full-width sections, so the logo sits above the section headings and the navigation above the section links. The header's background and rule still span the window. Below 1600px the header is unchanged, so a 14-inch laptop at 1512px looks exactly as it did.
+
+## 20. Footer "Dashboard" link (KC, 2026-12-11)
+
+The footer's utility links now read About Courtside · Privacy · Dashboard · Cookie settings on every page; Dashboard goes to `/admin` (sign-in, then Studio) and is marked `rel="nofollow"`. This replaces the earlier choice to link `/admin` from nowhere: the address is now visible to visitors. `/admin` itself is still noindex, absent from the sitemap and the navigation, and still shows nothing but a sign-in to anyone who is not an admin.
