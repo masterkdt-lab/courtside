@@ -1,0 +1,92 @@
+<!doctype html><html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#344c3b">
+<title>Team sign-in — Courtside Travel Co.</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/styles.css">
+<link rel="stylesheet" href="/v2.css">
+<style>
+.adm{min-height:100vh;display:flex;flex-direction:column;align-items:center;padding:56px 20px 40px;box-sizing:border-box}
+.adm .logo{color:var(--ink);text-decoration:none}
+.adm-card{width:100%;max-width:400px;margin-top:44px;background:#fffdf8;border:1px solid var(--line);border-radius:4px;padding:34px 30px;box-sizing:border-box}
+.adm-card h1{font-family:'Playfair Display',Georgia,serif;font-weight:400;font-size:30px;letter-spacing:-.5px;line-height:1.15;margin:0 0 8px}
+.adm-card p{font-size:13px;color:var(--muted);margin:0 0 6px}
+.adm-card label{display:block;font-size:12px;font-weight:500;margin:20px 0 8px}
+.adm-card input{display:block;width:100%;box-sizing:border-box;font:inherit;font-size:16px;padding:12px 13px;border:1px solid var(--line);border-radius:3px;background:#fff;color:var(--ink)}
+.adm-card input:focus-visible,.adm-card button:focus-visible,.adm-card a:focus-visible{outline:2px solid var(--green);outline-offset:2px}
+.adm-btn{display:block;width:100%;margin-top:24px;padding:13px 16px;font:inherit;font-size:14px;font-weight:500;border-radius:3px;border:1px solid var(--green);background:var(--green);color:#fff;cursor:pointer;text-align:center;text-decoration:none;box-sizing:border-box}
+.adm-btn.ghost{background:transparent;color:var(--green);margin-top:12px}
+.adm-btn[disabled]{opacity:.55;cursor:progress}
+.adm-link{display:inline-block;margin-top:18px;background:none;border:0;padding:0;font:inherit;font-size:12px;color:var(--ink);text-decoration:underline;text-underline-offset:4px;cursor:pointer}
+.adm-status{margin-top:16px;font-size:13px;min-height:20px}
+.adm-status.error{color:#a23b2a}
+.adm-status.ok{color:var(--green)}
+.adm-role{display:inline-block;margin-top:10px;padding:4px 9px;font-size:10px;letter-spacing:.8px;text-transform:uppercase;background:var(--pale);color:var(--green);border-radius:2px}
+.adm [hidden]{display:none!important}
+</style>
+</head><body>
+<main class="adm" id="main">
+  <a class="logo" href="/">Courtside<small>TRAVEL CO.</small></a>
+
+  <section class="adm-card" id="view-loading" aria-busy="true"><p>One moment…</p></section>
+
+  <section class="adm-card" id="view-off" hidden>
+    <h1>Not set up yet</h1>
+    <p>Team sign-in has not been switched on for this site.</p>
+    <a class="adm-btn ghost" href="/">Back to the site</a>
+  </section>
+
+  <section class="adm-card" id="view-signin" hidden>
+    <h1>Team sign-in</h1>
+    <p>For the Courtside team.</p>
+    <form id="form-signin" novalidate>
+      <label for="si-email">Email</label>
+      <input id="si-email" name="email" type="email" autocomplete="username" inputmode="email" autocapitalize="none" spellcheck="false" required>
+      <label for="si-password">Password</label>
+      <input id="si-password" name="password" type="password" autocomplete="current-password" required>
+      <button class="adm-btn" type="submit">Sign in</button>
+    </form>
+    <button class="adm-link" type="button" id="to-reset">Forgot your password?</button>
+  </section>
+
+  <section class="adm-card" id="view-reset" hidden>
+    <h1>Reset your password</h1>
+    <p>Enter your email and we’ll send a link to choose a new one.</p>
+    <form id="form-reset" novalidate>
+      <label for="rs-email">Email</label>
+      <input id="rs-email" name="email" type="email" autocomplete="username" inputmode="email" autocapitalize="none" spellcheck="false" required>
+      <button class="adm-btn" type="submit">Send the link</button>
+    </form>
+    <button class="adm-link" type="button" id="to-signin">Back to sign-in</button>
+  </section>
+
+  <section class="adm-card" id="view-password" hidden>
+    <h1>Choose your password</h1>
+    <p>At least 10 characters. You’ll use it with your email to sign in.</p>
+    <form id="form-password" novalidate>
+      <label for="np-password">New password</label>
+      <input id="np-password" name="password" type="password" autocomplete="new-password" minlength="10" required>
+      <label for="np-confirm">Type it again</label>
+      <input id="np-confirm" name="confirm" type="password" autocomplete="new-password" minlength="10" required>
+      <button class="adm-btn" type="submit">Save password</button>
+    </form>
+  </section>
+
+  <section class="adm-card" id="view-in" hidden>
+    <h1>You’re signed in</h1>
+    <p id="in-email"></p>
+    <span class="adm-role" id="in-role"></span>
+    <p id="in-note" style="margin-top:16px"></p>
+    <a class="adm-btn" href="/" id="in-home">Go to the homepage</a>
+    <button class="adm-btn ghost" type="button" id="signout">Log out</button>
+  </section>
+
+  <div class="adm-status" id="status" role="status" aria-live="polite"></div>
+</main>
+<script src="/cms/supabase-config.js"></script>
+<script src="/cms/auth.js"></script>
+<script src="/cms/admin.js"></script>
+</body></html>

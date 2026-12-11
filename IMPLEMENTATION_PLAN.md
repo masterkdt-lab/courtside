@@ -1,0 +1,165 @@
+# Trip cards: Supabase-backed inline CMS ("Edit Mode")
+
+Branch: `feat/supabase-trip-cms` (cut from `concept-02-frontend` @ f251608). Status: **Plan approved 2026-12-10. Phase 2 built and tested locally; waiting on a Supabase login to create the project.** Sections 3–4 below are the Phase 1 proposal; where Phase 2 differs, section 7 is right.
+
+## 1. What renders the cards today
+
+- **Stack:** vanilla JS single-page app, plain CSS, no framework, no build step, no Tailwind. Vercel Hobby, 11 of 12 functions used. There is no React, so `<TripCard />` becomes one JS function, `tripCard(trip)`, returning the same HTML string.
+- **Renderer:** `tripcard(type)` at the top of `public/pages.js`. All copy is hardcoded inside it.
+- **Where it is used (4 places):**
+  - Home `/` and `/spain` (same view): Spain, Mallorca, Charleston in `<div class="grid">`.
+  - `/trips`: the same three cards (`public/app.js`, `pages` map).
+  - `/hosts/katie`: the Spain card alone, in a 390px wrapper.
+- **Two card shapes exist**, and the data model must cover both:
+  - Spain: the whole card is a link; badge "HOSTED BY KATIE"; footer is two text spans; image zooms on hover.
+  - Mallorca / Charleston: not a link; badge "COMING SOON"; footer is "Register your interest" + a "Keep me posted ↗" link to `#/waitlist`.
+- **Not live, but related:** `public/js/trips.js` (7 trips) is only read server-side by `lib/lineup.js` for the waitlist. The waitlist dropdown's "Mallorca · future idea" / "Charleston · future idea" options are hardcoded in `app.js`.
+- **Static copies:** `scripts/make-pages.js` writes `<noscript>` summaries and meta text naming the three trips.
+
+## 2. Image container and cropping CSS (extracted verbatim)
+
+Markup: `<div class="card-image"><img src alt><span class="tag image-tag">…</span></div>`
+
+```css
+/* styles.css */
+img{display:block;width:100%;height:100%;object-fit:cover}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:25px}
+.card{border:1px solid var(--line);background:#fffdf8;border-radius:4px;overflow:hidden}
+.card>img,.card-image{height:245px;position:relative;overflow:hidden}
+.card a img{transition:transform .4s}
+.card a:hover img{transform:scale(1.025)}
+.image-tag{position:absolute;top:15px;left:15px;background:var(--paper)}
+/* v2.css */
+.card-image img{object-position:center 35%}
+/* <=800px (styles.css sets 280px, v2.css loads later and wins) */
+.grid{grid-template-columns:1fr}
+.card-image{height:260px}
+```
+
+So the crop is: fixed-height box (245px desktop, 260px at ≤800px), full column width, `object-fit:cover`, focal point `center 35%` for every card, 4px radius from the card's `overflow:hidden`. No aspect-ratio and no per-card position. None of this CSS changes. The preview modal renders `tripCard()` inside a real `.grid`-width column using the same stylesheets, so it is the same pixels.
+
+## 3. Database
+
+```sql
+create type public.user_role  as enum ('admin','host','viewer');
+create type public.trip_status as enum ('draft','published');
+
+create table public.profiles (
+  id uuid primary key references auth.users(id) on delete cascade,
+  email text, full_name text,
+  role public.user_role not null default 'viewer',
+  created_at timestamptz not null default now()
+);
+-- trigger on auth.users insert -> profiles row with role 'viewer'
+
+create table public.trips (
+  id uuid primary key default gen_random_uuid(),
+  slug text unique not null,
+  title text not null check (char_length(title) between 1 and 60),
+  location text not null default '',          -- eyebrow, e.g. COSTA BLANCA, SPAIN
+  description text not null default '',       -- newline = line break; max 200
+  badge text not null default 'COMING SOON',  -- tag over the image
+  footer_note text not null default 'Register your interest',
+  cta_label text not null default 'Keep me posted ↗',
+  inquiry_url text not null default '#/waitlist'
+    check (inquiry_url ~ '^(/|#/|https://)'), -- blocks javascript: links
+  whole_card_link boolean not null default false,  -- Spain-style card
+  image_url text not null,                    -- /assets/… or a Storage public URL
+  image_path text,                            -- Storage object path; null for seeded site assets
+  image_alt text not null default '',
+  host_name text, host_id uuid references public.profiles(id) on delete set null,
+  status public.trip_status not null default 'published',
+  display_order int not null default 0,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),   -- trigger-maintained
+  updated_by uuid references auth.users(id)
+);
+
+create function public.is_admin() returns boolean
+  language sql stable security definer set search_path = public as
+  $$ select exists (select 1 from profiles where id = auth.uid() and role = 'admin') $$;
+```
+
+**RLS (enabled on both tables):**
+
+| Table | Operation | Who |
+|---|---|---|
+| trips | select | anyone where `status = 'published'`; admins all rows |
+| trips | insert / update / delete | `is_admin()` only (both `using` and `with check`) |
+| profiles | select | own row; admins all rows |
+| profiles | insert / update / delete | no client policy at all, so nobody can promote themselves; roles are set in the SQL editor |
+
+**Storage:** bucket `trip-images`, public read, 5 MB limit, `image/jpeg|png|webp` only (enforced by the bucket, not just the browser). `storage.objects` policies: insert / update / delete only when `bucket_id = 'trip-images' and is_admin()`.
+
+**Auth settings:** public sign-ups off; Jeff's and KC's users created in the dashboard, then promoted to `admin` by SQL. The browser only ever holds the anon key. The service-role key is not used anywhere, including the server.
+
+**Seed:** three rows reproducing today's cards exactly, pointing at the existing `/assets/katie.jpg`, `mallorca.jpg`, `charleston.jpg` (`image_path` null, so deleting a seeded trip never touches site assets).
+
+## 4. File changes
+
+| File | Change |
+|---|---|
+| `supabase/migrations/0001_trip_cms.sql`, `supabase/seed.sql` | schema, RLS, bucket, seed |
+| `public/trip-card.js` (new) | `tripCard(trip)`, the one renderer; every field HTML-escaped |
+| `public/trips-data.js` (new) | reads published trips with a plain `fetch` to Supabase REST (no SDK for visitors); built-in copy of the three seeded trips as fallback; last good result cached in localStorage |
+| `public/supabase-config.js` (new) | project URL + anon key (public by design) |
+| `public/pages.js`, `public/app.js` | grids on `/`, `/spain`, `/trips`, `/hosts/katie` call `tripCard()` over the data |
+| `public/admin.html` + `public/admin.js` (new) | `/admin` sign-in page: noindex, not in the nav or sitemap, disallowed in robots.txt |
+| `public/edit-mode.js` + `public/edit-mode.css` (new) | toolbar, hover controls, `+` tile, add/edit modal with live preview, delete confirm. Loaded only when a session exists, so visitors download none of it |
+| `public/vendor/supabase.js` (new) | pinned, self-hosted supabase-js; loaded only on `/admin` and for signed-in admins |
+| `scripts/dev-server.js`, `scripts/make-pages.js` | serve/write the new files |
+| `scripts/verify-rls.js` (new) | Phase 3: proves each permission boundary against the real project as anonymous, viewer and admin |
+| `tests/`, `tests/e2e/` | card renders identically from data (HTML compared with today's); edit-mode flows with Supabase stubbed |
+
+No new Vercel function, no new env var on Vercel.
+
+## 5. Edge cases
+
+- **Supabase slow, down or paused** (free projects pause after a week with no requests): cards paint immediately from the cached/built-in copy, then refresh. The homepage is never empty.
+- **Huge phone photos:** the browser resizes to 1440px wide JPEG before upload, so a 9 MB photo becomes ~200 KB. The crop is unaffected. HEIC that the browser cannot decode gets a clear message.
+- **Image swap / delete order:** upload new → save row → remove old file. A failure midway leaves a harmless orphan file, never a card with a missing image.
+- **Zero or 4+ trips:** the grid wraps to further rows of three; with none, the section heading hides. Needs a look in Phase 3 for 4, 5 and 7 cards.
+- **Deleting Spain:** the Katie page hides its "Katie's collection" block rather than showing an empty box.
+- **Session expiry mid-edit:** the save fails with "Sign in again", form contents kept.
+- **Two admins at once:** last save wins.
+- **Viewer / host signs in:** no toolbar, and the database refuses writes regardless.
+- **Not updated by the CMS in V1:** the waitlist dropdown options, the `<noscript>`/search-engine text and the Spain trip page itself. If Jeff deletes Mallorca, "Mallorca · future idea" still appears in the waitlist form until changed in code.
+- **Not in V1:** drag-to-reorder (new trips append; `display_order` is there for later), a drafts UI, host self-service.
+
+## 6. Decisions (KC, 2026-12-10)
+
+- No Supabase project existed; it is created from the CLI once KC runs `npx supabase login`.
+- Email + password, public sign-ups off. Roles: `admin`, `host`, `captain`, `guest` (default). KC and Jeff are `admin`; Katie is `host`.
+- `/`, `/spain`, `/trips` and `/hosts/katie` read the same trips; Edit Mode controls on the homepage only.
+- Modal: Image, Title, Location, Description, plus a collapsed "Card details" group defaulting to COMING SOON.
+- `fora_url` and `internal_notes` for V2 ops, admin-only.
+- The waitlist dropdown, the Google Sheet, Drive and every automated email are not touched. Supabase is additive.
+
+## 7. Phase 2 as built
+
+- `supabase/migrations/20261210000000_trip_cms.sql`: everything in section 3 with these changes:
+  - Role enum is `admin | host | captain | guest`.
+  - `fora_url` and `internal_notes` are in their own table, `trip_internal` (admin-only for every operation), not columns of `trips`. Row Level Security hides rows, not columns, so as columns of `trips` every visitor could have read them.
+  - `inquiry_url` and `image_url` are checked by the table (no `javascript:`, `http:`, `//host` or quote characters), so a bad link is refused even from an admin.
+  - `updated_by` is set by the database from the signed-in user.
+  - Table privileges are granted explicitly; no client has any write privilege on `profiles`.
+- `supabase/seed.sql` (the three cards, re-runnable) and `supabase/roles.sql` (promote by email, after invitations).
+- `public/admin.html`, `public/cms/admin.js`, `public/cms/auth.js`, `public/cms/supabase-config.js` (empty until the project exists; while empty the CMS is off and nothing changes for visitors), `public/cms/vendor/supabase-2.119.2.js` (pinned).
+- `/admin` is noindex and linked from nowhere. It is deliberately **not** listed in robots.txt, which would advertise the address.
+- Accounts are created by invitation: each person sets their own password from the email link. Nobody else ever handles it.
+- Tests: `tests/supabase.rls.test.js` runs the real migration and seed in an in-process Postgres and tries every boundary as anonymous, guest, host, captain and admin (10 tests). `tests/e2e/admin.test.js` drives `/admin` in a browser against a stand-in for Supabase (8 tests).
+
+## 8. Audit: the organizer / private-group pages (for the Captain Trip Hub; nothing modified)
+
+Two separate things exist.
+
+**A. The organizer hub (built in Concept 02 Wave 2, hidden from guests since the soft launch).**
+- Pages: hash routes of the SPA, rendered in `public/app.js`: `#/group` (organizer's page), `#/join/CSM-…` (personal link), `#/join-group/CSG-…` (shared link), `#/preferences`, `#/proposal`, `#/payment`, `#/trip-home`, `#/arrival`. They are in `SOFT_HIDDEN`, so guests are sent to the Spain page; `?demo=1` still opens them.
+- Identity: a signed `cs_member` cookie set by `POST /api/inquiry` (group path) or `POST /api/member` (`open` / `join`); checked by `requireMember()` in `lib/access.js`. No passwords, no accounts.
+- Routes: `api/inquiry.js` (creates the request, the group and the organizer's member row), `api/group.js`, `api/member.js`, `api/concierge.js`, `api/proposal.js`, `api/payments.js`.
+- How it writes to the Sheet: every route calls the facade `lib/store.js`, which forwards to `lib/store.sheets.js` (service account, `lib/store.sheets.client.js`) or `lib/store.mock.js` in tests. Tabs: Requests, Groups, GroupMembers, ConciergeRequests, Proposals, Payments, Settings (`lib/store.columns.js`). Rows are appended or patched by id (`CSG-`, `CSM-`…); nothing is deleted (`removed` = TRUE).
+
+**B. The live "Build your own tennis camp" form (the current private-group intake).**
+- Page `/private-groups` and `#/build-your-camp`; `POST /api/private-groups` (served by `api/lineup.js` through a rewrite) → `lib/private-groups.js` → `store.upsertPrivateGroup()` → the "Private Groups" tab, one row per `PG-…` id, saved step by step; reminder and team-alert emails hang off the same file.
+
+**Where a dual-write would go:** `lib/store.js` is the single seam. Each write function there (`appendGroup`, `updateGroup`, `appendMember`, `updateMember`, `upsertPrivateGroup`, …) can, after the Sheet write succeeds, hand the same row to a Supabase mirror that is not awaited and whose failure is only logged, so the Sheet stays the source of truth and a Supabase outage cannot fail a request. That mirror runs on the server and would be the first use of a server-only key (a Vercel environment variable, never in `public/`). The captain role and `profiles` are already in the schema; the hub's tables (`groups`, `group_members`, …) are a later migration.

@@ -68,7 +68,7 @@ const expectRedirect = async (from, to) => {
   assert.equal(res.headers.get('cache-control'), 'no-store', from);
 };
 
-test('the allow-list: ten pages, eleven files, three directories, four redirect paths', () => {
+test('the allow-list: eleven pages, eleven files, four directories, four redirect paths', () => {
   assert.deepEqual(PAGES, {
     '/': 'index.html',
     '/trips': 'trips.html',
@@ -80,9 +80,10 @@ test('the allow-list: ten pages, eleven files, three directories, four redirect 
     '/spain': 'spain.html',
     '/private-groups': 'private-groups.html',
     '/privacy': 'privacy.html',
+    '/admin': 'admin.html',
   });
   assert.deepEqual([...FILES], ['/styles.css', '/v2.css', '/analytics.js', '/gate.js', '/pages.js', '/app.js', '/style.css', '/marketing.css', '/robots.txt', '/sitemap.xml', '/favicon.svg']);
-  assert.deepEqual(DIRS, { '/assets/': 'assets', '/fonts/': 'fonts', '/js/': 'js' });
+  assert.deepEqual(DIRS, { '/assets/': 'assets', '/fonts/': 'fonts', '/js/': 'js', '/cms/': 'cms' });
   assert.deepEqual([...REDIRECT_PATHS], ['/', '/invite', '/site', '/site.html']);
   const under = (...parts) => path.join('public', ...parts);
   assert.ok(resolveStatic('/').endsWith(under('index.html')));

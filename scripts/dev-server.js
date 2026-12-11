@@ -42,13 +42,14 @@ export const PAGES = Object.freeze({
   '/spain': 'spain.html', // soft launch: the Instagram link (home + pop-up, skips the gate)
   '/private-groups': 'private-groups.html', // private group trips (2026-11-24)
   '/privacy': 'privacy.html',
+  '/admin': 'admin.html', // team sign-in for the trip CMS (not linked from anywhere; noindex)
 });
 export const FILES = Object.freeze([
   '/styles.css', '/v2.css', '/analytics.js', '/gate.js', '/pages.js', '/app.js', // the Concept 02 SPA and its pages
   '/style.css', '/marketing.css', // 404.html
   '/robots.txt', '/sitemap.xml', '/favicon.svg',
 ]);
-export const DIRS = Object.freeze({ '/assets/': 'assets', '/fonts/': 'fonts', '/js/': 'js' });
+export const DIRS = Object.freeze({ '/assets/': 'assets', '/fonts/': 'fonts', '/js/': 'js', '/cms/': 'cms' }); // cms/: the trip CMS (Supabase config, auth, the pinned library)
 // The paths middleware.js runs on; the same redirects apply here.
 export const REDIRECT_PATHS = Object.freeze(['/', '/invite', '/site', '/site.html']);
 const FILE_SET = new Set(FILES);
