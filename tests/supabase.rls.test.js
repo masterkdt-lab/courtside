@@ -16,6 +16,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (f) => fs.readFileSync(path.join(ROOT, 'supabase', f), 'utf8');
 const MIGRATION = read('migrations/20261210000000_trip_cms.sql');
 const INTEREST = read('migrations/20261211000000_trip_interest.sql');
+const STUDIO = read('migrations/20261211010000_studio.sql');
 const SEED = read('seed.sql');
 
 const SUPABASE_STANDIN = `
@@ -50,6 +51,7 @@ before(async () => {
   await db.exec(MIGRATION);
   await db.exec(INTEREST);
   await db.exec(SEED);
+  await db.exec(STUDIO);
   for (const [name, id] of Object.entries(USERS)) await db.query('insert into auth.users (id, email) values ($1, $2)', [id, `${name}@example.test`]);
   for (const role of ['admin', 'host', 'captain']) await db.query('update public.profiles set role = $1 where id = $2', [role, USERS[role]]);
   await db.exec(`insert into public.trips (slug, title, image_url, status) values ('secret-draft', 'Draft', '/assets/x.jpg', 'draft');
@@ -104,12 +106,12 @@ test('an admin can add, edit and delete a trip; updated_by is the admin whatever
   assert.equal((await as('admin', `delete from public.trips where slug = 'admin-trip'`)).affectedRows, 1);
 });
 
-test('trips: unsafe links and images are refused by the table itself, even for an admin', async () => {
-  const bad = (col, val) => assert.rejects(as('admin', `insert into public.trips (slug, title, image_url, ${col === 'image_url' ? 'location' : col}) values ('bad-row', 'x', ${col === 'image_url' ? '$1' : `'/assets/x.jpg'`}, ${col === 'image_url' ? `''` : '$1'})`, [val]), /check constraint/, `${col}=${val}`);
+test('trips: unsafe links and images are refused by the table itself, even for an admin (a template trip’s link is set by its stage, so this uses a custom page)', async () => {
+  const bad = (col, val) => assert.rejects(as('admin', `insert into public.trips (slug, title, page_kind, image_url, ${col === 'image_url' ? 'location' : col}) values ('bad-row', 'x', 'custom', ${col === 'image_url' ? '$1' : `'/assets/x.jpg'`}, ${col === 'image_url' ? `''` : '$1'})`, [val]), /check constraint/, `${col}=${val}`);
   for (const url of ['javascript:alert(1)', 'http://plain.example', '//evil.example', 'data:text/html,x', '/ok" onclick="x', '']) await bad('inquiry_url', url);
   for (const url of ['javascript:alert(1)', 'http://plain.example/a.jpg', 'x.jpg', '/assets/a.jpg" onerror="x']) await bad('image_url', url);
   for (const url of ['/', '/trips/spanish-offseason', '#/waitlist', 'https://example.com/a?b=c']) {
-    const r = await as('admin', `insert into public.trips (slug, title, image_url, inquiry_url) values ('ok-row', 'x', 'https://x.supabase.co/storage/v1/object/public/trip-images/a.jpg', $1) returning id`, [url]);
+    const r = await as('admin', `insert into public.trips (slug, title, page_kind, image_url, inquiry_url) values ('ok-row', 'x', 'custom', 'https://x.supabase.co/storage/v1/object/public/trip-images/a.jpg', $1) returning id`, [url]);
     assert.equal(r.rows.length, 1, url);
     await db.exec(`delete from public.trips where slug = 'ok-row'`);
   }
@@ -229,4 +231,127 @@ test('trip_interest: a flood is stopped at 300 sign-ups an hour', async () => {
   await db.query(`insert into public.trip_interest (trip_id, trip_title, name, email) select $1, 'T', 'Bot', 'bot' || g || '@example.com' from generate_series(1, $2::int) g`, [id, 300 - have]);
   assert.equal((await db.query('select count(*)::int as n from public.trip_interest')).rows[0].n, 300);
   await assert.rejects(as('anon', INTEREST_ROW, [id, 'T', 'One more', 'one-more@example.com']), /Too many sign-ups/);
+});
+
+// ── Courtside Studio ───────────────────────────────────────────────────────────────────────────────────────
+const one = async (sql, params = []) => (await db.query(sql, params)).rows[0];
+
+test('studio migration: Spain is live on its custom page and keeps its card; the others are teasers', async () => {
+  const spain = await one(`select stage, page_kind, whole_card_link, badge, inquiry_url, cta_label, price_per_player, (select slug from public.hosts h where h.id = host_ref) as host from public.trips where slug = 'spanish-offseason'`);
+  assert.deepEqual(spain, { stage: 'live', page_kind: 'custom', whole_card_link: true, badge: 'HOSTED BY KATIE', inquiry_url: '/trips/spanish-offseason', cta_label: 'Explore the week ↗', price_per_player: 3500, host: 'katie' });
+  const m = await one(`select stage, whole_card_link, badge, inquiry_url from public.trips where slug = 'mallorca'`);
+  assert.deepEqual(m, { stage: 'teaser', whole_card_link: false, badge: 'COMING SOON', inquiry_url: '#/waitlist' });
+});
+
+test('the stage drives the card: a new trip is a teaser; going live links the card to its page with the host’s badge; archived is hidden from visitors', async () => {
+  const id = (await as('admin', `insert into public.trips (slug, title, image_url, badge, inquiry_url, whole_card_link) values ('geneva', 'Geneva', '/assets/x.jpg', 'ANYTHING', 'https://elsewhere.example', true) returning id`)).rows[0].id;
+  assert.deepEqual(await one('select stage, badge, footer_note, cta_label, inquiry_url, whole_card_link from public.trips where id = $1', [id]),
+    { stage: 'teaser', badge: 'COMING SOON', footer_note: 'Register your interest', cta_label: 'Keep me posted ↗', inquiry_url: '#/waitlist', whole_card_link: false });
+  await as('admin', `update public.trips set stage = 'live', dates_text = 'May 3 – 9, 2027', host_ref = (select id from public.hosts where slug = 'katie') where id = $1`, [id]);
+  assert.deepEqual(await one('select badge, footer_note, cta_label, inquiry_url, whole_card_link from public.trips where id = $1', [id]),
+    { badge: 'HOSTED BY KATIE', footer_note: 'May 3 – 9, 2027', cta_label: 'Explore the trip ↗', inquiry_url: '/trips/geneva', whole_card_link: true });
+  await as('admin', `update public.trips set host_ref = null where id = $1`, [id]);
+  assert.equal((await one('select badge from public.trips where id = $1', [id])).badge, 'NOW BOOKING');
+  await as('admin', `update public.trips set stage = 'archived' where id = $1`, [id]);
+  for (const who of ['anon', 'guest', 'host']) assert.equal((await as(who, `select 1 from public.trips where slug = 'geneva'`)).rows.length, 0, who);
+  assert.equal((await as('admin', `select 1 from public.trips where slug = 'geneva'`)).rows.length, 1);
+  await db.query('delete from public.trips where id = $1', [id]);
+});
+
+test('trip pages: drafts are admin-only; a published page is public only while its trip is live', async () => {
+  const id = (await as('admin', `insert into public.trips (slug, title, image_url) values ('pages-trip', 'Pages', '/assets/x.jpg') returning id`)).rows[0].id;
+  await as('admin', `insert into public.trip_page_drafts (trip_id, content) values ($1, '{"headline":"Draft words"}')`, [id]);
+  await as('admin', `insert into public.trip_pages (trip_id, content) values ($1, '{"headline":"Published words"}')`, [id]);
+  for (const who of ['anon', 'guest', 'host', 'captain']) {
+    if (who === 'anon') await denied(as(who, 'select * from public.trip_page_drafts'));
+    else assert.equal((await as(who, 'select * from public.trip_page_drafts')).rows.length, 0, `${who} drafts`);
+    assert.equal((await as(who, 'select * from public.trip_pages where trip_id = $1', [id])).rows.length, 0, `${who}: not live, not visible`);
+    await denied(as(who, `insert into public.trip_pages (trip_id, content) values ($1, '{}')`, [id]));
+    await denied(as(who, `insert into public.trip_page_drafts (trip_id, content) values ($1, '{}')`, [id]));
+    if (who === 'anon') await denied(as(who, `update public.trip_pages set content = '{}'`));
+    else assert.equal((await as(who, `update public.trip_pages set content = '{}'`)).affectedRows, 0);
+  }
+  await as('admin', `update public.trips set stage = 'live' where id = $1`, [id]);
+  assert.equal((await as('anon', 'select content from public.trip_pages where trip_id = $1', [id])).rows[0].content.headline, 'Published words');
+  await denied(as('anon', 'select * from public.trip_page_drafts'));
+  await as('admin', `update public.trips set stage = 'in_progress' where id = $1`, [id]);
+  assert.equal((await as('anon', 'select 1 from public.trip_pages where trip_id = $1', [id])).rows.length, 0);
+  await assert.rejects(as('admin', `update public.trip_pages set content = '[]' where trip_id = $1`, [id]), /check constraint/);
+  await db.query('delete from public.trips where id = $1', [id]);
+  assert.equal((await one('select count(*)::int as n from public.trip_pages where trip_id = $1', [id])).n, 0);
+});
+
+test('hosts and media: everyone reads, only admins write; media tags are limited to the seven', async () => {
+  assert.deepEqual((await as('anon', 'select slug, first_name, badge_text from public.hosts')).rows, [{ slug: 'katie', first_name: 'Katie', badge_text: 'HOSTED BY KATIE' }]);
+  assert.equal((await as('anon', 'select 1 from public.media')).rows.length, 8);
+  for (const who of ['anon', 'guest', 'host', 'captain']) {
+    await denied(as(who, `insert into public.hosts (slug, name, first_name) values ('x', 'X', 'X')`));
+    await denied(as(who, `insert into public.media (url) values ('/assets/x.jpg')`));
+    if (who === 'anon') await denied(as(who, 'delete from public.media')); else assert.equal((await as(who, 'delete from public.media')).affectedRows, 0);
+  }
+  assert.equal((await as('admin', `insert into public.media (url, tags) values ('https://x.supabase.co/a.jpg', array['Desert', 'Dining'])`)).affectedRows, 1);
+  await assert.rejects(as('admin', `insert into public.media (url, tags) values ('/assets/y.jpg', array['Beach'])`), /check constraint/);
+  await assert.rejects(as('admin', `insert into public.media (url) values ('javascript:alert(1)')`), /check constraint/);
+});
+
+test('private inquiries: step 1 saves a partial row at once; step 2 needs the token, works once and sets the tier', async () => {
+  const start = (await as('anon', `select public.private_inquiry_start('  Ana ', ' Ana@Example.com ', ' Patagonia ', 'home-card') as r`)).rows[0].r;
+  assert.match(start.id, /^[0-9a-f-]{36}$/); assert.match(start.token, /^[0-9a-f-]{36}$/);
+  assert.deepEqual(await one('select first_name, email, destination, source, completion_status, intent_tier, status from public.private_inquiries where id = $1', [start.id]),
+    { first_name: 'Ana', email: 'ana@example.com', destination: 'Patagonia', source: 'home-card', completion_status: 'partial', intent_tier: null, status: 'new' });
+  const complete = (token, committed = '4+ locked in', timing = 'Fall 2027') => as('anon', `select public.private_inquiry_complete($1, $2, $3, '7–10', $4, ' six couples ') as r`, [start.id, token, timing, committed]);
+  await denied(complete('00000000-0000-4000-8000-000000000000'), /cannot be completed/);
+  await assert.rejects(complete(start.token, 'Everyone'), /check constraint/);
+  await assert.rejects(complete(start.token, '4+ locked in', 'Winter 2030'), /check constraint/);
+  const done = (await complete(start.token)).rows[0].r;
+  assert.deepEqual({ ...done, id: 0, created_at: 0 }, { id: 0, created_at: 0, first_name: 'Ana', email: 'ana@example.com', destination: 'Patagonia', timing: 'Fall 2027', group_size: '7–10', committed: '4+ locked in', note: 'six couples', intent_tier: 'A', source: 'home-card' });
+  await denied(complete(start.token), /cannot be completed/); // once only
+  for (const [committed, tier] of [['2–3 committed', 'B'], ['Just me so far', 'C']]) {
+    const s = (await as('anon', `select public.private_inquiry_start('Bo', 'bo@example.com', 'Kyoto') as r`)).rows[0].r;
+    const d = (await as('anon', `select public.private_inquiry_complete($1, $2, 'Flexible', '4–6', $3) as r`, [s.id, s.token, committed])).rows[0].r;
+    assert.equal(d.intent_tier, tier);
+  }
+  await assert.rejects(as('anon', `select public.private_inquiry_start('Ana', 'not-an-email', 'X')`), /check constraint/);
+  await assert.rejects(as('anon', `select public.private_inquiry_start('', 'a@example.com', 'X')`), /check constraint/);
+});
+
+test('private inquiries: no visitor can read or write the table; admins read all and may change only the status', async () => {
+  for (const who of ['anon', 'guest', 'host', 'captain']) {
+    if (who === 'anon') await denied(as(who, 'select * from public.private_inquiries'));
+    else assert.equal((await as(who, 'select * from public.private_inquiries')).rows.length, 0, who);
+    await denied(as(who, `insert into public.private_inquiries (first_name, email, destination) values ('X', 'x@example.com', 'Y')`));
+    if (who === 'anon') await denied(as(who, `update public.private_inquiries set status = 'contacted'`));
+    else assert.equal((await as(who, `update public.private_inquiries set status = 'contacted'`)).affectedRows, 0, who);
+  }
+  assert.equal((await as('admin', 'select 1 from public.private_inquiries')).rows.length, 3);
+  assert.equal((await as('admin', `update public.private_inquiries set status = 'contacted' where email = 'bo@example.com'`)).affectedRows, 2);
+  await denied(as('admin', `update public.private_inquiries set intent_tier = 'A'`));
+  await denied(as('admin', `update public.private_inquiries set email = 'x@example.com'`));
+});
+
+test('the 48-hour follow-up: only with the server token; lists finished inquiries older than 48 hours that are still New, once each', async () => {
+  const TOKEN = 'a-long-random-server-token-for-tests-0123456789';
+  await db.query(`insert into public.server_tokens (name, token_sha256) values ('studio', encode(sha256(convert_to($1, 'UTF8')), 'hex'))`, [TOKEN]);
+  await db.exec(`update public.private_inquiries set completed_at = now() - interval '50 hours' where completion_status = 'complete'`);
+  const p = (await as('anon', `select public.private_inquiry_start('Partial', 'p@example.com', 'Oslo') as r`)).rows[0].r;
+  await db.query(`update public.private_inquiries set created_at = now() - interval '60 hours' where id = $1`, [p.id]);
+  for (const bad of ['', 'wrong', TOKEN.slice(0, 40)]) await denied(as('anon', 'select public.private_followups_due($1)', [bad]), /not allowed/);
+  const due = (await as('anon', 'select public.private_followups_due($1) as r', [TOKEN])).rows[0].r;
+  assert.deepEqual(due.map((d) => d.email), ['ana@example.com'], 'Bo was marked Contacted; the partial one never finished');
+  assert.deepEqual(Object.keys(due[0]).sort(), ['destination', 'email', 'first_name', 'id']);
+  await denied(as('anon', 'select public.private_followup_sent($1, $2)', ['wrong', due[0].id]), /not allowed/);
+  assert.equal((await as('anon', 'select public.private_followup_sent($1, $2) as r', [TOKEN, due[0].id])).rows[0].r, true);
+  assert.equal((await as('anon', 'select public.private_followup_sent($1, $2) as r', [TOKEN, due[0].id])).rows[0].r, false);
+  assert.deepEqual((await as('anon', 'select public.private_followups_due($1) as r', [TOKEN])).rows[0].r, []);
+  await denied(as('anon', 'select * from public.server_tokens'));
+  await denied(as('admin', 'select * from public.server_tokens'));
+  await denied(as('anon', `select public.server_token_ok($1)`, [TOKEN]));
+});
+
+test('trip_interest accepts a "request" for a live trip; nothing else about it changed', async () => {
+  const id = (await one(`select id from public.trips where slug = 'spanish-offseason'`)).id;
+  await db.exec(`delete from public.trip_interest`);
+  assert.equal((await as('anon', `insert into public.trip_interest (trip_id, trip_title, name, email, kind) values ($1, 'Spain', 'Rae', 'rae@example.com', 'request')`, [id])).affectedRows, 1);
+  await assert.rejects(as('anon', `insert into public.trip_interest (trip_id, trip_title, name, email, kind) values ($1, 'Spain', 'Rae', 'rae2@example.com', 'vip')`, [id]), /check constraint/);
+  await denied(as('anon', 'select * from public.trip_interest'));
 });
