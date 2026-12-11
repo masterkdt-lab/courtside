@@ -36,6 +36,10 @@
       "destination": "/api/lineup"
     },
     {
+      "source": "/api/trip-request",
+      "destination": "/api/lineup"
+    },
+    {
       "source": "/trips/:slug",
       "destination": "/"
     },

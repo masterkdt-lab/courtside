@@ -199,16 +199,54 @@
         '<label for="op-host">Host</label><select id="op-host" name="host_ref"><option value="">No host yet</option>' + S.hosts.map(function (x) { return '<option value="' + esc(x.id) + '"' + (x.id === t.host_ref ? ' selected' : '') + '>' + esc(x.name) + '</option>'; }).join('') + '</select>' +
         (h ? '<div class="st-host">' + (h.headshot_url ? '<img src="' + esc(h.headshot_url) + '" alt="">' : '') + '<span>Badge: <strong>' + esc(h.badge_text || 'NOW BOOKING') + '</strong><br>Question 3 reads “How much time will we spend with ' + esc(h.first_name) + '?”</span></div>' : '<div class="st-host"><span>Question 3 reads “How much time will we spend with the tennis pro?”</span></div>') +
       '</div>' +
-      '<div class="st-card"><h2>Sign-ups <span style="font:400 14px \'DM Sans\',sans-serif;color:var(--muted)">' + S.signups.length + '</span></h2><p class="cc-sub">Everyone who asked to be kept posted, or requested a place, on this trip.</p>' +
-        (S.signups.length ? '<table class="st-signups"><tbody>' + S.signups.map(function (r) { return '<tr><td>' + esc(r.name) + (r.kind === 'request' ? '<span class="kind">Request</span>' : '') + '</td><td><a href="mailto:' + esc(r.email) + '">' + esc(r.email) + '</a></td><td>' + esc(new Date(r.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })) + '</td></tr>'; }).join('') + '</tbody></table>' : '<p class="cc-empty" style="margin-top:12px">No sign-ups yet.</p>') +
-      '</div></div>' +
+      '</div>' +
       '<div><div class="st-card" data-gate><h2>Launch Gate</h2><p class="cc-sub">A trip can go Live only when all five are in place.</p>' +
         '<ul class="st-check">' + CHECKLIST.map(function (label, i) { return '<li class="' + (checks[i] ? 'on' : '') + '" data-check="' + label + '"><i>' + (checks[i] ? '✓' : '') + '</i>' + label + '</li>'; }).join('') + '</ul>' +
         '<div class="st-stages" role="group" aria-label="Stage">' + STAGES.map(function (s) { var blocked = s[0] === 'live' && !ready && t.stage !== 'live'; return '<button type="button" data-stage="' + s[0] + '" aria-pressed="' + (t.stage === s[0]) + '"' + (blocked ? ' disabled title="Complete the checklist first"' : '') + '>' + s[1] + '</button>'; }).join('') + '</div>' +
         '<p class="st-gate-msg" role="status">' + (t.stage === 'live' ? 'Live at /trips/' + esc(t.slug) + '.' : ready ? 'Ready to go live.' : 'Not ready: ' + CHECKLIST.filter(function (l, i) { return !checks[i]; }).join(', ') + '.') + '</p>' +
-      '</div></div></div>';
+      '</div>' +
+      '<div class="st-card st-roster-card" data-roster>' + rosterHtml() + '</div></div></div>';
     if (focused && panel.querySelector('[name="' + focused + '"]')) panel.querySelector('[name="' + focused + '"]').focus();
   }
+  // ── The guest roster ───────────────────────────────────────────────────────────────────────────────────
+  // Everyone on this trip's list in one table: requests for a place first (with who is coming, how many players
+  // and a one-click deposit status), then the people who only asked to be kept posted.
+  var DEPOSIT = [['none', 'No deposit'], ['requested', 'Deposit requested'], ['paid', 'Deposit paid']];
+  function rosterHtml() {
+    var requests = S.signups.filter(function (r) { return r.kind === 'request'; });
+    var interest = S.signups.filter(function (r) { return r.kind !== 'request'; });
+    var paid = requests.filter(function (r) { return r.deposit_status === 'paid'; }).length;
+    var asked = requests.filter(function (r) { return r.deposit_status === 'requested'; }).length;
+    var day = function (r) { return esc(new Date(r.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })); };
+    var head = '<h2>Guest roster</h2><p class="cc-sub">Who has requested a place, where their deposit stands, and who asked to be kept posted.</p>' +
+      '<div class="st-tally"><span><strong>' + requests.length + '</strong> ' + (requests.length === 1 ? 'request' : 'requests') + '</span><span><strong>' + paid + '</strong> deposit' + (paid === 1 ? '' : 's') + ' paid</span><span><strong>' + asked + '</strong> requested</span><span><strong>' + interest.length + '</strong> keeping posted</span>' +
+      (S.trip.max_guests ? '<span><strong>' + S.trip.max_guests + '</strong> max guests</span>' : '') + '</div>';
+    if (!S.signups.length) return head + '<p class="cc-empty" style="margin-top:14px">Nobody yet. Requests arrive from “Request your place” on the trip page; “keep me posted” sign-ups arrive from the card.</p>';
+    var rows = requests.map(function (r) {
+      var dep = DEPOSIT.filter(function (x) { return x[0] === r.deposit_status; })[0] || DEPOSIT[0];
+      var next = DEPOSIT[(DEPOSIT.map(function (x) { return x[0]; }).indexOf(dep[0]) + 1) % DEPOSIT.length];
+      var partial = r.completion_status !== 'complete';
+      return '<tr data-guest="' + esc(r.id) + '"><td class="cc-person"><strong>' + esc(r.name) + '</strong><a href="mailto:' + esc(r.email) + '">' + esc(r.email) + '</a><span class="st-when">' + day(r) + '</span></td>' +
+        '<td data-l="Party">' + (partial ? '<span class="cc-tier partial">Step 1 only</span>' : esc(r.party || '—') + ' · ' + esc(r.players || '—') + (r.players === '1' ? ' player' : ' players')) + (r.note ? '<div class="cc-note">' + esc(r.note) + '</div>' : '') + '</td>' +
+        '<td><button type="button" class="cc-status st-deposit" data-deposit="' + dep[0] + '" data-next="' + next[0] + '" aria-label="' + dep[1] + '. Click to mark ' + next[1] + '.">' + dep[1] + '</button></td></tr>';
+    }).join('');
+    var others = interest.map(function (r) {
+      return '<tr><td class="cc-person"><strong>' + esc(r.name) + '</strong><a href="mailto:' + esc(r.email) + '">' + esc(r.email) + '</a><span class="st-when">' + day(r) + '</span></td><td data-l="Party"><span class="cc-tier C">Keep me posted</span></td><td></td></tr>';
+    }).join('');
+    return head + '<table class="cc-table st-roster"><thead><tr><th>Guest</th><th>Party</th><th>Deposit</th></tr></thead><tbody>' + rows + others + '</tbody></table><p class="st-gate-msg st-roster-msg" role="alert"></p>';
+  }
+  function setDeposit(id, next, button) {
+    button.disabled = true;
+    client.from('trip_interest').update({ deposit_status: next }).eq('id', id).select('id,deposit_status').then(function (res) {
+      var msg = document.querySelector('.st-roster-msg');
+      if (res.error || !res.data || res.data.length !== 1) { button.disabled = false; if (msg) { msg.textContent = 'That did not save. Try again.'; msg.className = 'st-gate-msg st-roster-msg error'; } return; }
+      S.signups.forEach(function (r) { if (r.id === id) r.deposit_status = next; });
+      document.querySelector('[data-roster]').innerHTML = rosterHtml();
+      var again = document.querySelector('[data-guest="' + id + '"] .st-deposit');
+      if (again) again.focus();
+    });
+  }
+
   function wireOps() {
     var panel = document.querySelector('[data-panel="ops"]');
     function intOrNull(v) { v = String(v).replace(/[^0-9]/g, ''); return v === '' ? null : Number(v); }
@@ -227,6 +265,8 @@
       if (['price_per_player', 'fora_estimate', 'nights', 'max_guests', 'dates_text'].indexOf(e.target.name) >= 0) renderPage();
     });
     panel.addEventListener('click', function (e) {
+      var dep = e.target.closest('.st-deposit');
+      if (dep) { setDeposit(dep.closest('[data-guest]').getAttribute('data-guest'), dep.getAttribute('data-next'), dep); return; }
       var b = e.target.closest('[data-stage]');
       if (!b || b.disabled) return;
       setStage(b.getAttribute('data-stage'));
@@ -299,7 +339,7 @@
         client.from('trip_page_drafts').select('content').eq('trip_id', S.trip.id).maybeSingle(),
         client.from('trip_pages').select('content').eq('trip_id', S.trip.id).maybeSingle(),
         client.from('trip_internal').select('fora_url,ops_notes').eq('trip_id', S.trip.id).maybeSingle(),
-        client.from('trip_interest').select('name,email,kind,created_at').eq('trip_id', S.trip.id).order('created_at', { ascending: false }),
+        client.from('trip_interest').select('id,name,email,kind,party,players,note,completion_status,deposit_status,created_at').eq('trip_id', S.trip.id).order('created_at', { ascending: false }),
       ]).then(function (r) {
         var saved = (r[0].data && r[0].data.content) || (r[1].data && r[1].data.content) || null;
         S.hadPublished = !!r[1].data;

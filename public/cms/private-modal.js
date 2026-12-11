@@ -44,7 +44,7 @@
         '<p class="form-status" role="alert"></p><button class="btn full" type="submit">Continue →</button>' +
         '<p class="pm-note">Two quick steps. No payment, no commitment. <a href="/privacy" target="_blank" rel="noopener">Privacy</a></p></form></div></section>' +
       '<section class="pm-step" data-step="2" hidden><div class="pm-body">' +
-        '<div class="eyebrow">ALMOST THERE</div><h2 tabindex="-1" class="pm-h2">A little about your group.</h2><p class="pm-lede">Share a few details so Jeff can map out tailored options and follow up with next steps.</p>' +
+        '<div class="eyebrow">ALMOST THERE</div><h2 tabindex="-1" class="pm-h2">A little about your group.</h2><p class="pm-lede">Exclusive off-menu weeks for those wanting a private, tailored stay. Anywhere in the world, with the tennis pro and people of your choosing.</p>' +
         '<form class="pm-form" data-form="2" novalidate>' +
         QUESTIONS.map(function (q) {
           return '<fieldset class="soft-choice"><legend>' + esc(q.legend) + '</legend><div class="options pm-options' + (q.grid ? ' ' + q.grid : '') + '">' + q.options.map(function (o) {

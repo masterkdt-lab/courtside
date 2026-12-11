@@ -11,7 +11,7 @@ import { GET, POST, _setFetch, CHECKLIST } from '../lib/studio.js';
 import { _resetSentLog, sentLog } from '../lib/email.js';
 import { _reset as resetLimits } from '../lib/ratelimit.js';
 import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL, TEAM_EMAIL } from '../lib/studio-config.js';
-import { privateInquiryFollowup, privateInquiryGuest, privateInquiryTeam, tripMilestone } from '../lib/email-studio.js';
+import { privateInquiryFollowup, privateInquiryGuest, privateInquiryTeam, tripMilestone, tripRequestGuest, tripRequestTeam } from '../lib/email-studio.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ID = '11111111-1111-4111-8111-111111111111';
@@ -59,7 +59,7 @@ test('existing routes keep working: Studio rides on api/lineup.js by rewrite, th
   assert.equal(fs.readdirSync(path.join(ROOT, 'api')).filter((f) => f.endsWith('.js')).length, 11, 'eleven route files + the middleware = the Hobby plan’s twelve');
   const vercel = JSON.parse(fs.readFileSync(path.join(ROOT, 'vercel.json'), 'utf8'));
   assert.deepEqual(vercel.rewrites.slice(0, 2), [{ source: '/api/private-groups', destination: '/api/lineup' }, { source: '/api/private-groups-reminders', destination: '/api/lineup' }]);
-  for (const source of ['/api/private-inquiry', '/api/private-inquiry-followups', '/api/studio-notify']) assert.ok(vercel.rewrites.some((r) => r.source === source && r.destination === '/api/lineup'), source);
+  for (const source of ['/api/private-inquiry', '/api/private-inquiry-followups', '/api/studio-notify', '/api/trip-request']) assert.ok(vercel.rewrites.some((r) => r.source === source && r.destination === '/api/lineup'), source);
   assert.deepEqual(vercel.crons[0], { path: '/api/private-groups-reminders', schedule: '0 17 * * *' });
   assert.deepEqual(vercel.crons[1], { path: '/api/private-inquiry-followups', schedule: '30 17 * * *' });
   // through the real function: a Studio address reaches Studio; the lineup's own address is as it was
@@ -152,9 +152,58 @@ test('the daily follow-up: needs the cron secret; without the server token it do
   assert.deepEqual(await res.json(), { ok: true, due: 2, sent: 1 });
   assert.equal(sentLog.length, 1);
   assert.equal(sentLog[0].subject, 'Still thinking about Patagonia?');
-  assert.match(sentLog[0].text, /2027 bespoke calendar deliberately small/);
+  assert.match(sentLog[0].text, /keep our bespoke calendar deliberately small: a handful of private weeks each year/);
+  assert.ok(!/2027/.test(sentLog[0].text), 'no year is assumed when the database did not say it was for 2027');
   assert.match(sentLog[0].text, /fifteen minutes with Jeff/);
   delete process.env.CRON_SECRET; delete process.env.STUDIO_SERVER_TOKEN;
+});
+
+test('the follow-up note names the 2027 calendar only for someone who said the trip is for 2027', () => {
+  const base = { first_name: 'Ana', email: 'ana@example.com', destination: 'Patagonia' };
+  const yes = privateInquiryFollowup({ ...base, is_2027: 'yes' });
+  assert.match(yes.text, /We keep our 2027 bespoke calendar deliberately small/);
+  assert.match(yes.html, /2027 bespoke calendar/);
+  for (const is_2027 of ['no', 'unsure', null, undefined]) {
+    const mail = privateInquiryFollowup({ ...base, is_2027 });
+    assert.ok(!/2027/.test(mail.text) && !/2027/.test(mail.html), `is_2027=${is_2027}: no year`);
+    assert.match(mail.text, /We keep our bespoke calendar deliberately small/);
+    assert.match(mail.text, /fifteen minutes with Jeff/);
+  }
+});
+
+test('“Request your place”: step 1 saves the partial request; step 2 completes it and emails the team and the guest', async () => {
+  handlers['/rest/v1/rpc/trip_request_start'] = () => ({ data: { id: ID, token: TOKEN } });
+  const one = await post('/api/trip-request', { step: 1, tripId: ID, firstName: ' Rae ', email: ' Rae@Example.com ', website: '' });
+  assert.deepEqual(await one.json(), { ok: true, id: ID, token: TOKEN });
+  assert.deepEqual(calls[0].body, { p_trip_id: ID, p_name: 'Rae', p_email: 'rae@example.com' });
+  assert.equal(sentLog.length, 0);
+  handlers['/rest/v1/rpc/trip_request_complete'] = () => ({ data: { id: ID, name: 'Rae', email: 'rae@example.com', party: 'With a group', players: '3–4', note: 'two couples', trip_title: 'Geneva in May', trip_slug: 'geneva', dates_text: 'May 3 – 9, 2027' } });
+  const two = await post('/api/trip-request', { step: 2, id: ID, token: TOKEN, party: 'With a group', players: '3–4', note: ' two couples ' });
+  assert.deepEqual(await two.json(), { ok: true });
+  assert.deepEqual(calls[1].body, { p_id: ID, p_token: TOKEN, p_party: 'With a group', p_players: '3–4', p_note: 'two couples' });
+  const team = sentLog.find((m) => String(m.to).includes(TEAM_EMAIL));
+  const guest = sentLog.find((m) => String(m.to).includes('rae@example.com'));
+  assert.equal(team.subject, '[Request] Geneva in May — Rae (With a group · 3–4 players)');
+  assert.match(team.text, /Open the roster: https:\/\/courtsidetravel\.co\/admin\/trips\/geneva#ops/);
+  assert.equal(guest.subject, 'Your request for Geneva in May');
+  assert.match(guest.text, /Nothing is booked or charged yet/);
+  assert.equal(tripRequestTeam({ name: 'Sol', party: 'Just me', players: '1', trip_title: 'T', trip_slug: 't', email: 's@example.com' }).subject, '[Request] T — Sol (Just me · 1 player)');
+  assert.equal(tripRequestGuest({ name: 'Sol', email: 's@example.com', trip_title: 'T' }).to, 's@example.com');
+});
+
+test('“Request your place”: bad input, a trip that is not live, an expired form and a bot are each handled without an email', async () => {
+  const bad = await post('/api/trip-request', { step: 1, tripId: 'nope', firstName: '', email: 'x', website: '' });
+  assert.deepEqual(Object.keys((await bad.json()).errors).sort(), ['email', 'firstName', 'form']);
+  handlers['/rest/v1/rpc/trip_request_start'] = () => ({ status: 403, data: { code: '42501', message: 'This trip is not taking requests.' } });
+  assert.equal((await post('/api/trip-request', { step: 1, tripId: ID, firstName: 'Rae', email: 'rae@example.com', website: '' })).status, 409);
+  const bot = await post('/api/trip-request', { step: 1, tripId: ID, firstName: 'Bot', email: 'bot@example.com', website: 'http://spam.example' });
+  assert.equal(bot.status, 200);
+  assert.equal(calls.length, 1, 'the bot reached nothing');
+  const two = await post('/api/trip-request', { step: 2, id: ID, token: TOKEN, party: 'Everyone', players: '12' });
+  assert.deepEqual(Object.keys((await two.json()).errors).sort(), ['party', 'players']);
+  handlers['/rest/v1/rpc/trip_request_complete'] = () => ({ status: 403, data: { code: '42501' } });
+  assert.equal((await post('/api/trip-request', { step: 2, id: ID, token: TOKEN, party: 'Just me', players: '1' })).status, 409);
+  assert.equal(sentLog.length, 0);
 });
 
 test('milestone emails: only a signed-in admin can trigger them; the facts come from the database', async () => {

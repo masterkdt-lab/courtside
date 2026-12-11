@@ -254,3 +254,12 @@ Supersedes the row details in section 12 where they differ.
 - Coming Soon photos now resaturate over 0.3s.
 - Changed for this: `lib/studio.js`, `lib/email-studio.js` (both Studio's own), the modal, the queue and CSS. No Sheets or mailer file, no new function.
 - Coming Soon cards fade as one: the photo's saturation, the card surface (beige to the standard ivory, with its border) and the title colour all use the same `0.3s ease` (`--soon-fade`) on hover, press and keyboard focus, and return together.
+
+## 17. Request your place, the guest roster and deposits (KC, 2026-12-11)
+
+- **Follow-up email:** the 48-hour note names "our 2027 bespoke calendar" only when the inquiry said the trip is for 2027; for "no" or "not sure" it says "our bespoke calendar" with no year. (`private_followups_due` now returns `is_2027`.)
+- **Private Experience modal, step 2 subhead** is the Club Courtside description.
+- **Request your place** on a Studio trip page is a two-step modal (`public/cms/request-modal.js`) in the private modal's look: the progress line with step 1 filled, first name + email saved at once, then "Who's coming?" (Just me / With a partner / With a group), "How many players in total?" (1 / 2 / 3–4 / 5+) and an optional note. It posts to `POST /api/trip-request` (in `lib/studio.js`, reached through the existing `api/lineup.js` by a rewrite; no new function), which saves through `trip_request_start` / `trip_request_complete` into `trip_interest` and emails the team (`[Request] Trip — Name (Party · N players)`) and the guest. If the modal's file cannot load, the earlier one-step dialog takes the request. The Spanish Offseason keeps its own Sheets flow.
+- **Roster** (`supabase/migrations/20261211030000_trip_requests.sql`, applied): `trip_interest` gains `party`, `players`, `note`, `completion_status` and `deposit_status` (`none` / `requested` / `paid`). One person has one row per trip: a "keep me posted" becomes a request. Admins may change the deposit status and nothing else; visitors still cannot read the table.
+- **Studio → Ops & Roster:** a Guest roster card under the Launch Gate, beside the offer: a tally (requests, deposits paid, deposits requested, keeping posted, max guests), requests first with party and a one-click deposit status (No deposit → Deposit requested → Deposit paid), then the people keeping posted.
+- Deposit status is a manual marker. Nothing here takes or checks a payment.

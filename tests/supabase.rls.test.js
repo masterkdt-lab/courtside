@@ -18,6 +18,7 @@ const MIGRATION = read('migrations/20261210000000_trip_cms.sql');
 const INTEREST = read('migrations/20261211000000_trip_interest.sql');
 const STUDIO = read('migrations/20261211010000_studio.sql');
 const STEP2 = read('migrations/20261211020000_private_inquiry_step2.sql');
+const REQUESTS = read('migrations/20261211030000_trip_requests.sql');
 const SEED = read('seed.sql');
 
 const SUPABASE_STANDIN = `
@@ -54,6 +55,7 @@ before(async () => {
   await db.exec(SEED);
   await db.exec(STUDIO);
   await db.exec(STEP2);
+  await db.exec(REQUESTS);
   for (const [name, id] of Object.entries(USERS)) await db.query('insert into auth.users (id, email) values ($1, $2)', [id, `${name}@example.test`]);
   for (const role of ['admin', 'host', 'captain']) await db.query('update public.profiles set role = $1 where id = $2', [role, USERS[role]]);
   await db.exec(`insert into public.trips (slug, title, image_url, status) values ('secret-draft', 'Draft', '/assets/x.jpg', 'draft');
@@ -346,7 +348,8 @@ test('the 48-hour follow-up: only with the server token; lists finished inquirie
   for (const bad of ['', 'wrong', TOKEN.slice(0, 40)]) await denied(as('anon', 'select public.private_followups_due($1)', [bad]), /not allowed/);
   const due = (await as('anon', 'select public.private_followups_due($1) as r', [TOKEN])).rows[0].r;
   assert.deepEqual(due.map((d) => d.email), ['ana@example.com'], 'Bo was marked Contacted; the partial one never finished');
-  assert.deepEqual(Object.keys(due[0]).sort(), ['destination', 'email', 'first_name', 'id']);
+  assert.deepEqual(Object.keys(due[0]).sort(), ['destination', 'email', 'first_name', 'id', 'is_2027']);
+  assert.equal(due[0].is_2027, 'yes');
   await denied(as('anon', 'select public.private_followup_sent($1, $2)', ['wrong', due[0].id]), /not allowed/);
   assert.equal((await as('anon', 'select public.private_followup_sent($1, $2) as r', [TOKEN, due[0].id])).rows[0].r, true);
   assert.equal((await as('anon', 'select public.private_followup_sent($1, $2) as r', [TOKEN, due[0].id])).rows[0].r, false);
@@ -362,4 +365,49 @@ test('trip_interest accepts a "request" for a live trip; nothing else about it c
   assert.equal((await as('anon', `insert into public.trip_interest (trip_id, trip_title, name, email, kind) values ($1, 'Spain', 'Rae', 'rae@example.com', 'request')`, [id])).affectedRows, 1);
   await assert.rejects(as('anon', `insert into public.trip_interest (trip_id, trip_title, name, email, kind) values ($1, 'Spain', 'Rae', 'rae2@example.com', 'vip')`, [id]), /check constraint/);
   await denied(as('anon', 'select * from public.trip_interest'));
+});
+
+// ── "Request your place" and the roster ───────────────────────────────────────────────────────────────────
+test('trip requests: step 1 saves a partial request for a live trip at once; step 2 needs the token and works once', async () => {
+  await db.exec('delete from public.trip_interest');
+  const spain = (await one(`select id from public.trips where slug = 'spanish-offseason'`)).id;
+  const teaser = (await one(`select id from public.trips where slug = 'mallorca'`)).id;
+  const start = (await as('anon', `select public.trip_request_start($1, '  Rae ', ' Rae@Example.com ') as r`, [spain])).rows[0].r;
+  assert.match(start.id, /^[0-9a-f-]{36}$/); assert.match(start.token, /^[0-9a-f-]{36}$/);
+  assert.deepEqual(await one('select name, email, kind, completion_status, deposit_status, party, trip_title from public.trip_interest where id = $1', [start.id]),
+    { name: 'Rae', email: 'rae@example.com', kind: 'request', completion_status: 'partial', deposit_status: 'none', party: null, trip_title: 'The Spanish Offseason' });
+  await denied(as('anon', `select public.trip_request_start($1, 'Rae', 'rae@example.com')`, [teaser]), /not taking requests/);
+  await denied(as('anon', `select public.trip_request_start('99999999-9999-4999-8999-999999999999', 'Rae', 'rae@example.com')`), /not taking requests/);
+  await assert.rejects(as('anon', `select public.trip_request_start($1, 'Rae', 'nope')`, [spain]), /check constraint/);
+  const complete = (token, party = 'With a group', players = '3–4') => as('anon', `select public.trip_request_complete($1, $2, $3, $4, ' two couples ') as r`, [start.id, token, party, players]);
+  await denied(complete('00000000-0000-4000-8000-000000000000'), /cannot be completed/);
+  await assert.rejects(complete(start.token, 'Everyone'), /check constraint/);
+  await assert.rejects(complete(start.token, 'Just me', '12'), /check constraint/);
+  const done = (await complete(start.token)).rows[0].r;
+  assert.deepEqual({ ...done, id: 0, created_at: 0 }, { id: 0, created_at: 0, name: 'Rae', email: 'rae@example.com', party: 'With a group', players: '3–4', note: 'two couples', trip_title: 'The Spanish Offseason', trip_slug: 'spanish-offseason', dates_text: 'January 10 – March 6, 2027' });
+  await denied(complete(start.token), /cannot be completed/);
+});
+
+test('trip requests: someone already on the list keeps one row; a “keep me posted” becomes a request', async () => {
+  const spain = (await one(`select id from public.trips where slug = 'spanish-offseason'`)).id;
+  await as('anon', `insert into public.trip_interest (trip_id, trip_title, name, email) values ($1, 'The Spanish Offseason', 'Sol', 'sol@example.com')`, [spain]);
+  const again = (await as('anon', `select public.trip_request_start($1, 'Sol', 'SOL@example.com') as r`, [spain])).rows[0].r;
+  const redo = (await as('anon', `select public.trip_request_start($1, 'Rae', 'rae@example.com') as r`, [spain])).rows[0].r;
+  assert.deepEqual((await db.query(`select email, kind, completion_status from public.trip_interest order by email`)).rows, [{ email: 'rae@example.com', kind: 'request', completion_status: 'partial' }, { email: 'sol@example.com', kind: 'request', completion_status: 'partial' }]);
+  assert.equal((await as('anon', `select public.trip_request_complete($1, $2, 'Just me', '1') as r`, [again.id, again.token])).rows[0].r.name, 'Sol');
+  assert.equal((await as('anon', `select public.trip_request_complete($1, $2, 'With a partner', '2') as r`, [redo.id, redo.token])).rows[0].r.party, 'With a partner');
+});
+
+test('the roster: visitors cannot read it or touch a deposit; admins read everything and may change only the deposit status', async () => {
+  for (const who of ['anon', 'guest', 'host', 'captain']) {
+    if (who === 'anon') { await denied(as(who, 'select * from public.trip_interest')); await denied(as(who, `update public.trip_interest set deposit_status = 'paid'`)); }
+    else { assert.equal((await as(who, 'select * from public.trip_interest')).rows.length, 0, who); assert.equal((await as(who, `update public.trip_interest set deposit_status = 'paid'`)).affectedRows, 0, who); }
+    await denied(as(who, `insert into public.trip_interest (trip_id, trip_title, name, email, deposit_status) select id, 'X', 'X', '${who}@example.com', 'paid' from public.trips where slug = 'mallorca'`));
+  }
+  assert.deepEqual((await as('admin', 'select name, party, players, deposit_status from public.trip_interest order by name')).rows, [{ name: 'Rae', party: 'With a partner', players: '2', deposit_status: 'none' }, { name: 'Sol', party: 'Just me', players: '1', deposit_status: 'none' }]);
+  assert.equal((await as('admin', `update public.trip_interest set deposit_status = 'requested' where name = 'Rae'`)).affectedRows, 1);
+  assert.equal((await as('admin', `update public.trip_interest set deposit_status = 'paid' where name = 'Rae'`)).affectedRows, 1);
+  await assert.rejects(as('admin', `update public.trip_interest set deposit_status = 'waived'`), /check constraint/);
+  await denied(as('admin', `update public.trip_interest set email = 'x@example.com'`));
+  await denied(as('admin', `update public.trip_interest set party = 'With a group'`));
 });

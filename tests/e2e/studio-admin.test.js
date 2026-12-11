@@ -41,7 +41,13 @@ const contexts = new Set();
 
 function freshDb() {
   db = { trips: seed().map(sync), drafts: new Map(), pages: new Map(), internal: new Map(), writes: [],
-    interest: [{ trip_id: '22222222-2222-4222-8222-222222222222', name: 'Ana', email: 'ana@example.com', kind: 'interest', created_at: '2026-12-09T10:00:00Z' }, { trip_id: '22222222-2222-4222-8222-222222222222', name: 'Bo', email: 'bo@example.com', kind: 'interest', created_at: '2026-12-10T10:00:00Z' }, { trip_id: '33333333-3333-4333-8333-333333333333', name: 'Cy', email: 'cy@example.com', kind: 'request', created_at: '2026-12-10T11:00:00Z' }],
+    interest: [
+      { id: 'i1', trip_id: '22222222-2222-4222-8222-222222222222', name: 'Ana', email: 'ana@example.com', kind: 'interest', completion_status: 'complete', deposit_status: 'none', party: null, players: null, note: '', created_at: '2026-12-09T10:00:00Z' },
+      { id: 'i2', trip_id: '22222222-2222-4222-8222-222222222222', name: 'Bo', email: 'bo@example.com', kind: 'interest', completion_status: 'complete', deposit_status: 'none', party: null, players: null, note: '', created_at: '2026-12-10T10:00:00Z' },
+      { id: 'g1', trip_id: '33333333-3333-4333-8333-333333333333', name: 'Cy', email: 'cy@example.com', kind: 'request', completion_status: 'complete', deposit_status: 'none', party: 'With a group', players: '3–4', note: 'Two couples', created_at: '2026-12-10T11:00:00Z' },
+      { id: 'g2', trip_id: '33333333-3333-4333-8333-333333333333', name: 'Di', email: 'di@example.com', kind: 'request', completion_status: 'partial', deposit_status: 'none', party: null, players: null, note: '', created_at: '2026-12-10T12:00:00Z' },
+      { id: 'g3', trip_id: '33333333-3333-4333-8333-333333333333', name: 'Ed', email: 'ed@example.com', kind: 'interest', completion_status: 'complete', deposit_status: 'none', party: null, players: null, note: '', created_at: '2026-12-08T12:00:00Z' },
+    ],
     inquiries: [
       { id: 'c1', first_name: 'Carl', email: 'carl@example.com', destination: 'Tuscany', continent: null, open_to_anywhere: true, is_2027: 'unsure', group_size: '4–6', committed: 'Just me so far', note: '', completion_status: 'complete', intent_tier: 'C', status: 'new', created_at: '2026-12-10T09:00:00Z' },
       { id: 'p1', first_name: 'Pat', email: 'pat@example.com', destination: 'Oslo', continent: null, open_to_anywhere: false, is_2027: null, group_size: null, committed: null, note: '', completion_status: 'partial', intent_tier: null, status: 'new', created_at: '2026-12-10T12:00:00Z' },
@@ -112,7 +118,12 @@ async function open({ as = 'admin', at = '/admin', viewport = { width: 1440, hei
     if (p === '/rest/v1/trip_page_drafts') { if (m === 'GET') return out(db.drafts.has(tripId) ? [{ content: db.drafts.get(tripId) }] : []); db.drafts.set(body.trip_id, body.content); return json(201, []); }
     if (p === '/rest/v1/trip_pages') { if (m === 'GET') return out(db.pages.has(tripId) ? [{ content: db.pages.get(tripId) }] : []); if (!isAdmin) return json(403, {}); db.pages.set(body.trip_id, JSON.parse(JSON.stringify(body.content))); return json(201, []); }
     if (p === '/rest/v1/trip_internal') { if (m === 'GET') return out(db.internal.has(tripId) ? [db.internal.get(tripId)] : []); db.internal.set(body.trip_id, body); return json(201, []); }
-    if (p === '/rest/v1/trip_interest') return json(200, isAdmin ? db.interest.filter((r) => !tripId || r.trip_id === tripId).sort((a, b) => b.created_at.localeCompare(a.created_at)) : []);
+    if (p === '/rest/v1/trip_interest') {
+      if (m === 'GET') return json(200, isAdmin ? db.interest.filter((r) => !tripId || r.trip_id === tripId).sort((a, b) => b.created_at.localeCompare(a.created_at)) : []);
+      const row = db.interest.find((r) => r.id === eq('id'));
+      if (m === 'PATCH' && isAdmin && row && Object.keys(body).join() === 'deposit_status') { row.deposit_status = body.deposit_status; return json(200, [{ id: row.id, deposit_status: row.deposit_status }]); }
+      return json(403, { code: '42501', message: 'permission denied' });
+    }
     if (p === '/rest/v1/private_inquiries') {
       if (m === 'GET') return json(200, db.inquiries);
       const row = db.inquiries.find((r) => r.id === eq('id'));
@@ -159,7 +170,7 @@ describe('Courtside Studio for admins', { skip: playwright ? false : 'playwright
     const pipeline = await page.$$eval('.cc-group', (g) => g.map((x) => [x.querySelector('h3').textContent.trim(), [...x.querySelectorAll('.cc-row')].map((r) => ({ name: r.querySelector('.cc-name').textContent, loc: r.querySelector('.cc-loc').textContent, n: r.querySelector('.cc-count strong').textContent, dots: [...r.querySelectorAll('.cc-dot')].map((d) => d.textContent + (d.classList.contains('on') ? '✓' : '·')).join(' '), href: r.querySelector('.cc-open').getAttribute('href'), open: r.querySelector('.cc-open').textContent }))]));
     assert.deepEqual(pipeline, [
       ['Live 1', [{ name: 'The Spanish Offseason', loc: 'COSTA BLANCA, SPAIN', n: '0', dots: 'Host✓ Dates✓ Pricing✓ Page Ready✓', href: '/admin/trips/spanish-offseason', open: 'Open Studio →' }]],
-      ['In Progress 1', [{ name: 'Geneva in May', loc: 'LAKE GENEVA', n: '1', dots: 'Host· Dates· Pricing· Page Ready·', href: '/admin/trips/geneva', open: 'Open Studio →' }]],
+      ['In Progress 1', [{ name: 'Geneva in May', loc: 'LAKE GENEVA', n: '3', dots: 'Host· Dates· Pricing· Page Ready·', href: '/admin/trips/geneva', open: 'Open Studio →' }]],
       ['Teasers 1', [{ name: 'A little more Mallorca', loc: 'THE MEDITERRANEAN', n: '2', dots: 'Host· Dates· Pricing· Page Ready·', href: '/admin/trips/mallorca', open: 'Open Studio →' }]],
     ]);
     assert.deepEqual(await page.$$eval('.cc-table th', (h) => h.map((x) => x.textContent)), ['Name', 'Destination', 'For 2027?', 'Group size', 'Locked in', 'Tier', 'Status']);
@@ -304,7 +315,6 @@ describe('Courtside Studio for admins', { skip: playwright ? false : 'playwright
     await page.click('.st-tabs [data-tab=ops]');
     await page.waitForSelector('[data-gate]');
     assert.deepEqual(await page.$$eval('.st-ops label', (l) => l.map((x) => x.firstChild.textContent.trim())), ['Price per player', 'Fora estimate', 'Dates', 'Nights', 'Max guests', 'Fora booking link', 'Internal notes', 'Host']);
-    assert.deepEqual(await page.$$eval('.st-signups tr', (r) => r.map((x) => x.textContent)), ['CyRequestcy@example.comDec 10']);
     const gate = () => page.$$eval('.st-check li', (l) => l.map((x) => x.getAttribute('data-check') + (x.classList.contains('on') ? '✓' : '·')));
     assert.deepEqual(await gate(), ['Hero photo✓', 'Price·', 'Host·', 'Dates·', 'Fora link·']);
     assert.equal(await page.isDisabled('[data-stage=live]'), true, 'a half-built trip cannot go live');
@@ -360,6 +370,42 @@ describe('Courtside Studio for admins', { skip: playwright ? false : 'playwright
     await page.waitForFunction(() => document.getElementById('st-stage').textContent === 'Archived');
     assert.equal(t.stage, 'archived');
     assert.equal(sentLog.length, 1, 'only going live is announced');
+    assert.deepEqual(errors, []);
+  });
+
+  test('Ops & Roster: one guest roster beside the offer and the gate: requests first with party and a one-click deposit status, then the people keeping posted', async () => {
+    const { page, errors } = await open({ at: '/admin/trips/geneva#ops' });
+    await page.waitForSelector('[data-roster] .st-roster');
+    assert.equal(await page.textContent('[data-roster] h2'), 'Guest roster');
+    assert.deepEqual(await page.$$eval('.st-tally span', (t) => t.map((x) => x.textContent)), ['2 requests', '0 deposits paid', '0 requested', '1 keeping posted']);
+    assert.deepEqual(await page.$$eval('.st-roster th', (h) => h.map((x) => x.textContent)), ['Guest', 'Party', 'Deposit']);
+    const rows = () => page.$$eval('.st-roster tbody tr', (r) => r.map((x) => [...x.querySelectorAll('td')].map((d) => d.textContent.trim())));
+    assert.deepEqual(await rows(), [
+      ['Didi@example.comDec 10', 'Step 1 only', 'No deposit'],
+      ['Cycy@example.comDec 10', 'With a group · 3–4 playersTwo couples', 'No deposit'],
+      ['Eded@example.comDec 8', 'Keep me posted', ''],
+    ]);
+    // the roster sits in the same tab as price, dates, host and the launch checklist
+    assert.deepEqual(await page.evaluate(() => ({ offer: !!document.querySelector('.st-ops [name=price_per_player]'), host: !!document.querySelector('.st-ops [name=host_ref]'), gate: !!document.querySelector('.st-ops [data-gate]'), roster: !!document.querySelector('.st-ops [data-roster]') })), { offer: true, host: true, gate: true, roster: true });
+    const beside = await page.evaluate(() => { const r = document.querySelector('[data-roster]').getBoundingClientRect(); const o = document.querySelector('.st-ops [name=price_per_player]').closest('.st-card').getBoundingClientRect(); return { rightOfOffer: r.left > o.right, visible: r.top < innerHeight, noOverflow: document.querySelector('.st-roster').scrollWidth <= document.querySelector('[data-roster]').clientWidth }; });
+    assert.deepEqual(beside, { rightOfOffer: true, visible: true, noOverflow: true }, 'the roster is on screen beside the offer, under the launch gate');
+    await shot(page, 'studio-roster');
+    for (const [label, tally] of [['Deposit requested', ['2 requests', '0 deposits paid', '1 requested', '1 keeping posted']], ['Deposit paid', ['2 requests', '1 deposit paid', '0 requested', '1 keeping posted']], ['No deposit', ['2 requests', '0 deposits paid', '0 requested', '1 keeping posted']]]) {
+      await page.click('[data-guest=g1] .st-deposit');
+      await page.waitForFunction((t) => document.querySelector('[data-guest=g1] .st-deposit').textContent === t, label);
+      assert.deepEqual(await page.$$eval('.st-tally span', (t) => t.map((x) => x.textContent)), tally);
+    }
+    assert.deepEqual(tripWrites('/rest/v1/trip_interest').map((w) => [w.query, w.body]), [['?id=eq.g1&select=id%2Cdeposit_status', { deposit_status: 'requested' }], ['?id=eq.g1&select=id%2Cdeposit_status', { deposit_status: 'paid' }], ['?id=eq.g1&select=id%2Cdeposit_status', { deposit_status: 'none' }]]);
+    assert.equal(await page.$eval('[data-guest=g2] .st-deposit', (b) => b.textContent), 'No deposit', 'only the guest that was clicked changed');
+    // typing a max-guests figure shows it in the tally when the tab is next drawn
+    await page.fill('[name=max_guests]', '10');
+    await saved(page);
+    await page.click('.st-tabs [data-tab=page]'); await page.click('.st-tabs [data-tab=ops]');
+    assert.ok((await page.$$eval('.st-tally span', (t) => t.map((x) => x.textContent))).includes('10 max guests'));
+    // a trip with nobody yet says so
+    const empty = await open({ at: '/admin/trips/spanish-offseason#ops' });
+    await empty.page.waitForSelector('[data-roster]');
+    assert.match(await empty.page.textContent('[data-roster] .cc-empty'), /^Nobody yet\./);
     assert.deepEqual(errors, []);
   });
 

@@ -267,6 +267,21 @@
     form.elements.name.focus();
     return true;
   }
+  // Fetch one of the modal files the first time it is needed; resolves with the global it defines.
+  var scripts = {};
+  function loadScript(src, name) {
+    if (window[name]) return Promise.resolve(window[name]);
+    if (!scripts[src]) {
+      scripts[src] = new Promise(function (resolve, reject) {
+        var el = document.createElement('script');
+        el.src = src;
+        el.onload = function () { window[name] ? resolve(window[name]) : reject(new Error(name)); };
+        el.onerror = function () { delete scripts[src]; reject(new Error(name)); };
+        document.head.appendChild(el);
+      });
+    }
+    return scripts[src];
+  }
   var privateModalPromise = null;
   function loadPrivateModal() {
     if (window.courtsidePrivateModal) return Promise.resolve(window.courtsidePrivateModal);
@@ -315,7 +330,12 @@
       // "Request your place" on a Studio-built trip page.
       var req = e.target.closest('[data-trip-request]');
       if (req && req.closest('[data-trip-page]') && window.courtsideTripPageData) {
-        if (openInterest(window.courtsideTripPageData.trip, 'request')) { e.preventDefault(); e.stopPropagation(); }
+        // The two-step modal (public/cms/request-modal.js), fetched on first use. If it cannot load, the small
+        // one-step dialog takes the request instead, so the button never does nothing.
+        var data = window.courtsideTripPageData;
+        var hero = data.content && data.content.photos && data.content.photos[0] && data.content.photos[0].url ? data.content.photos[0] : { url: data.trip.image_url, alt: data.trip.image_alt };
+        e.preventDefault(); e.stopPropagation();
+        loadScript('/cms/request-modal.js', 'courtsideRequestModal').then(function (m) { if (!m.open(data.trip, hero)) openInterest(data.trip, 'request'); }, function () { openInterest(data.trip, 'request'); });
         return;
       }
       // A Coming Soon card: a click anywhere on it (or on its link) opens the interest form. With Edit Mode on

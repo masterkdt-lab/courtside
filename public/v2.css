@@ -261,6 +261,7 @@ dialog.pm::backdrop{background:#302c24a6}
 .pm-options.pm-continents{grid-template-columns:repeat(3,minmax(0,1fr))}
 .pm-options.pm-continents .option.wide{grid-column:1/-1}
 .pm-options.pm-circles{grid-template-columns:repeat(3,minmax(0,1fr))}
+.pm-options.pm-four{grid-template-columns:repeat(4,minmax(0,1fr))}
 .pm-options.pm-circles .option{display:flex;align-items:center;justify-content:center;gap:9px;text-align:left}
 .pm-options.pm-circles .option::before{content:'';flex:none;width:15px;height:15px;border-radius:50%;border:1.5px solid #b9b5a8;background:#fff;box-shadow:inset 0 0 0 3px #fff;transition:background .2s,border-color .2s}
 .pm-options.pm-circles .option:has(input:checked)::before{background:var(--green);border-color:var(--green)}
@@ -279,6 +280,7 @@ dialog.pm::backdrop{background:#302c24a6}
 @media(max-width:800px){.pm-photo{height:130px}.pm-body{padding:22px 18px 24px}.pm-body h2{font-size:28px}
   /* On a phone every step-2 question stays three across (the page's own one-column rule for choices does not apply here). */
   .pm-form .soft-choice .pm-options{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+  .pm-form .soft-choice .pm-options.pm-four{grid-template-columns:repeat(4,minmax(0,1fr))}
   .pm-form .pm-options .option{padding:13px 2px;font-size:11.5px;letter-spacing:-.15px;white-space:nowrap}
   .pm-form .pm-options.pm-circles .option{gap:5px}
   .pm-form .pm-options.pm-circles .option::before{width:13px;height:13px;box-shadow:inset 0 0 0 2.5px #fff}}

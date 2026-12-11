@@ -91,7 +91,7 @@
 .tp-locked{font-size:12px!important;margin-top:14px;padding:10px 12px;background:#eeeee6;border-radius:3px}
 .st details p a{pointer-events:none}
 /* Ops & Roster */
-.st-ops{max-width:1100px;margin:0 auto;padding:36px 5vw 90px;display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:44px;align-items:start}
+.st-ops{max-width:1180px;margin:0 auto;padding:36px 4vw 90px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.08fr);gap:36px;align-items:start}
 .st-ops h2{font-family:'Playfair Display',Georgia,serif;font-weight:400;font-size:26px;letter-spacing:-.4px;margin:0 0 4px}
 .st-ops .cc-sub{margin:0 0 6px}
 .st-card{background:#fffdf8;border:1px solid var(--line);border-radius:4px;padding:24px;margin-bottom:22px}
@@ -113,6 +113,15 @@
 .st-stages button[disabled]{opacity:.45;cursor:not-allowed}
 .st-gate-msg{font-size:12px;color:var(--muted);margin:10px 0 0;min-height:18px}
 .st-gate-msg.error{color:#a23b2a}
+.st-roster-card{margin-bottom:0}
+.st-when{display:block;font-size:11px;color:var(--muted);margin-top:2px}
+.st-roster td,.st-roster th{padding-left:10px;padding-right:10px}
+.st-roster td:first-child,.st-roster th:first-child{padding-left:14px}
+.st-tally{display:flex;flex-wrap:wrap;gap:8px 26px;margin-top:14px;font-size:12px;color:var(--muted)}
+.st-tally strong{font:400 22px 'Playfair Display',Georgia,serif;color:var(--ink);margin-right:5px}
+.st-roster{margin-top:16px}
+.st-deposit[data-deposit=requested]{background:#f3ead9;border-color:#e2d3b4;color:#7a5a1e}
+.st-deposit[data-deposit=paid]{background:var(--green);border-color:var(--green);color:#fff}
 .st-signups{width:100%;border-collapse:collapse;font-size:13px;margin-top:10px}
 .st-signups td{padding:9px 0;border-top:1px solid var(--line)}
 .st-signups td:last-child{text-align:right;color:var(--muted);white-space:nowrap}
