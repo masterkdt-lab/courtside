@@ -204,3 +204,35 @@ Supersedes the row details in section 12 where they differ.
 - **Interest dialog.** With Edit Mode off, a click anywhere on a Coming Soon card opens a dialog for that trip (photo, location, title, first name + email, confirmation). With Edit Mode on the card is inert. If the CMS is off or the database was not reached, the card's own link works as before.
 - **`trip_interest`** (`supabase/migrations/20261211000000_trip_interest.sql`): `id, trip_id, trip_title, name, email, created_at`. Anyone may insert for a published trip (those four columns only); admins alone select and delete; nobody updates. A repeat for the same trip and address is stored once and answered the same way; 300 sign-ups an hour is the ceiling. The Google Sheet waitlist is not involved.
 - Sign-ups are read in the Supabase dashboard (Table editor → `trip_interest`). They do not email the team and do not appear in the Sheet.
+
+## 14. Courtside Studio (KC, 2026-12-10) — branch `feat/courtside-studio`
+
+**Guardrail kept.** No existing file in `api/` or `lib/` was edited. `/spain`, `/private-groups`, the Sheet store (`lib/store.js`) and the mailer (`lib/email.js`) are as they were; the new server code only calls `sendEmail`. `vercel.json` gained rewrites and one cron; the existing rewrites and cron are unchanged. New: `api/studio.js` (the 12th function, the Hobby limit), `lib/studio-config.js`, `lib/email-studio.js`.
+
+**Database** (`supabase/migrations/20261211010000_studio.sql`, applied):
+- `trips.stage` (`teaser` / `in_progress` / `live` / `archived`) drives the card through a trigger: live template trips link to `/trips/<slug>` with the host's badge; everything else is Coming Soon; archived is hidden from visitors. Also `page_kind` (`custom` for the hand-built Spain page), `host_ref`, `dates_text`, `nights`, `price_per_player`, `fora_estimate`, `max_guests`.
+- `hosts` (public read; Katie seeded). `media`, the Courtside Library, with seven tags (public read; eight site photos seeded).
+- `trip_page_drafts` (admins only) and `trip_pages` (public only while the trip is live). Two tables because row security cannot hide a column.
+- `private_inquiries`: no visitor access. Written through `private_inquiry_start` (saves the partial row, returns id + token) and `private_inquiry_complete` (needs the token, once; sets the tier: 4+ locked in = A, 2–3 committed = B, just me = C). Admins read, and may change `status` only.
+- `server_tokens` + `private_followups_due` / `private_followup_sent`: what the daily job is allowed to do, and nothing else.
+- `trip_interest.kind` (`interest` / `request`).
+
+**Server** (`api/studio.js`):
+- `POST /api/private-inquiry` step 1 and step 2; step 2 sends the team email (`[Tier A] Private Trip Inquiry — Name (Destination · Locked-in)`) and the guest's confirmation.
+- `GET /api/private-inquiry-followups`, daily at 17:30 UTC (Vercel Hobby crons are daily, production only): the 48-hour note, for finished inquiries still New, once each. So it lands 48–72 hours after the inquiry.
+- `POST /api/studio-notify`: "created" and "live" emails to team@courtsidetravel.co, after asking the database whether the caller is an admin.
+- No database secret anywhere. **At merge, production needs one new Vercel variable, `STUDIO_SERVER_TOKEN`,** whose SHA-256 goes in `server_tokens`; until then the follow-up job answers "not configured" and sends nothing. It also uses the existing `CRON_SECRET`.
+
+**Front end**
+- `public/cms/trip-page.js`: the trip page template (Spain's markup and CSS) at `/trips/<slug>`; the five questions are fixed, the third carries the host's first name (or "the tennis pro") and the link that opens the private-experience modal. "Request your place" saves name + email to `trip_interest` as a `request`.
+- `public/cms/private-modal.js`: the two-step modal with the three-segment progress line; opened by the private-trip card and the trip-page link. If its file cannot load, those links go to `/private-groups` as before.
+- `/admin` → `public/cms/command-center.js`: Quick Add (lineup + "Float a trip"), Trip Pipeline (by stage, interest count, four readiness dots, Open Studio), Private Inquiries (Tier A first, one-click status).
+- `/admin/trips/<slug>` → `public/admin/studio.html` + `public/cms/studio.js`: Page Builder (edit on the page, character counters, photo slots with This Trip / Courtside Library, autosave, the always-clickable Save Draft) and Ops & Roster (offer, host, sign-ups, Launch Gate).
+- `public/cms/quick-add.js`: the four-field dialog and the photo picker, shared by `/admin`, Studio and the homepage's Edit Mode (which lost its implementation fields).
+
+**Known limits**
+- Studio-built trip pages are rendered in the browser: search engines and link previews get the homepage's title and description for them, not the trip's.
+- A new trip has no booking pipeline; its "Request your place" is a name-and-email request, read in Studio.
+- A live trip's public page changes only on "Publish changes"; its price, dates and host (the trip's own row) change as soon as they are saved.
+- Hosts are managed in the database for now (no screen to add a pro).
+- Verified: 23 database permission tests, 11 server tests, 12 new browser tests, and one live round trip with a temporary admin (float → build → launch → public page → request → private inquiry → queue), cleaned up afterwards.
