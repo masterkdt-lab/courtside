@@ -191,3 +191,16 @@ Two separate things exist.
 - The homepage (and `/spain`) show the trips in **one row that scrolls sideways** (`courtsideTrips.row()`; CSS in `public/v2.css`): flex, scroll-snap, each card `(row − 2 gaps) / 3` wide, which is the width the three-column grid gave it; one card wide at ≤800px. The row runs into the page's right margin so the next card peeks in. Round arrow buttons appear only when there is more to scroll in that direction (not on phones, where it is swiped). `/trips` and Katie's page are unchanged.
 - A permanent **"Make your own private trip"** card ends the row for every visitor. It is not in Supabase: it is defined in `public/cms/trips.js` and written by the same `card()`; image `public/assets/private-trip.jpg` (1080px wide, from the photo KC supplied); the whole card links to `/private-groups`. It has no edit or delete controls.
 - Edit Mode puts the `+ Add Trip` tile after the last database trip and before the private card; a saved trip is scrolled into view.
+
+## 13. Carousel polish, card hierarchy and trip interest (KC, 2026-12-10)
+
+Supersedes the row details in section 12 where they differ.
+
+- **Full-bleed row.** The track spans the visible window; the first card starts under the "Good company." heading (`--inset`) and cards scroll on to the window's left edge. Card width is unchanged: (content − 2 gaps) / 3, one card on phones. `--trip-vw` (set by `trips.js`) is the window width without a classic scrollbar, so the page never scrolls sideways.
+- **Edge fades** in the page colour: right while more remains, left only after the row has moved.
+- **Arrows** are round ← → buttons in the section header beside "Explore the collection"; hidden when everything fits, faded and disabled at either end; not shown on phones. Nothing floats over the photos.
+- **Order on the homepage row:** live trips (`whole_card_link = true`) by `display_order` → the private-trip card → Coming Soon trips (`whole_card_link = false`) by `display_order`. `/trips` keeps plain database order. Edit Mode's `+ Add Trip` tile is last.
+- **Hierarchy** (`data-kind` on each card, CSS in `public/v2.css`), on every page that shows cards: live and private cards are full colour, dark pill badge, lift and 1.03 zoom on hover; Coming Soon cards have a softened photo, a quiet pill, a recessed surface and no zoom.
+- **Interest dialog.** With Edit Mode off, a click anywhere on a Coming Soon card opens a dialog for that trip (photo, location, title, first name + email, confirmation). With Edit Mode on the card is inert. If the CMS is off or the database was not reached, the card's own link works as before.
+- **`trip_interest`** (`supabase/migrations/20261211000000_trip_interest.sql`): `id, trip_id, trip_title, name, email, created_at`. Anyone may insert for a published trip (those four columns only); admins alone select and delete; nobody updates. A repeat for the same trip and address is stored once and answered the same way; 300 sign-ups an hour is the ceiling. The Google Sheet waitlist is not involved.
+- Sign-ups are read in the Supabase dashboard (Table editor → `trip_interest`). They do not email the team and do not appear in the Sheet.

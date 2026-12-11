@@ -19,7 +19,7 @@ function load(config = { url: '', anonKey: '' }) {
   vm.runInNewContext(SRC, { window, document: {}, setTimeout, clearTimeout, fetch: () => new Promise(() => {}), AbortController, CustomEvent: class {} });
   return window.courtsideTrips;
 }
-const strip = (html) => html.replace(/ data-trip(-id)?="[^"]*"/g, '');
+const strip = (html) => html.replace(/ data-(trip|trip-id|kind)="[^"]*"/g, '');
 
 test('the three launch cards are written exactly as before the CMS', () => {
   const T = load();
@@ -69,13 +69,23 @@ test('with an empty config the CMS is off: built-in cards, shown at once, nothin
   assert.ok(!window.courtsideTrips.grid().includes('data-trips-pending'));
 });
 
-test('row(): the homepage row is the same cards followed by the permanent private-trip card; grid() has no such card', () => {
+test('row(): live trips, then the permanent private-trip card, then Coming Soon; grid() keeps database order and has no private card', () => {
   const T = load();
   const html = strip(T.row());
-  assert.ok(html.includes(`${BEFORE.spain}${BEFORE.mallorca}${BEFORE.charleston}<article class="card" data-trip-fixed><a href="/private-groups">`));
+  assert.ok(html.includes(`${BEFORE.spain}<article class="card" data-trip-fixed><a href="/private-groups">`), 'Spain (live) first, then the private card');
+  assert.ok(html.endsWith(`</a></article>${BEFORE.mallorca}${BEFORE.charleston}</div></div>`), 'then the Coming Soon cards, in their own order');
   assert.match(html, /<img src="\/assets\/private-trip\.jpg" alt="[^"]+"><span class="tag image-tag">BESPOKE<\/span>/);
   assert.match(html, /<div class="eyebrow">ANYWHERE YOU WANT<\/div><h3>Make your own private trip<\/h3><p class="muted">Have a group and a destination in mind\? Tell us where and when—we’ll handle the courts, the pro, and the stay\.<\/p>/);
-  assert.match(html, /<span>Start a trip ↗<\/span><\/div><\/div><\/a><\/article><\/div><button[^>]*trip-next/);
+  assert.match(html, /<span>Private groups<\/span><span>Start a trip ↗<\/span>/);
+  assert.ok(!/<button/.test(html), 'no arrows over the cards');
+  assert.match(T.rowControls(), /^<div class="trip-arrows" hidden><button[^>]*class="trip-prev"[^>]*aria-label="Previous trips" disabled>.*<button[^>]*class="trip-next"[^>]*aria-label="More trips">/);
   assert.ok(!T.grid().includes('private-trip'));
+  assert.equal(strip(T.grid()), `<div class="grid" data-trips>${BEFORE.spain}${BEFORE.mallorca}${BEFORE.charleston}</div>`);
   assert.ok(fs.existsSync(path.join(ROOT, 'public', 'assets', 'private-trip.jpg')));
+});
+
+test('card(): data-kind is "live" when the whole card is the link and "soon" otherwise', () => {
+  const T = load();
+  const kinds = [...T.list()].map((t) => (T.card(t).match(/data-kind="(\w+)"/) || [])[1]);
+  assert.deepEqual(kinds, ['live', 'soon', 'soon']);
 });

@@ -15,6 +15,7 @@ import { PGlite } from '@electric-sql/pglite';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (f) => fs.readFileSync(path.join(ROOT, 'supabase', f), 'utf8');
 const MIGRATION = read('migrations/20261210000000_trip_cms.sql');
+const INTEREST = read('migrations/20261211000000_trip_interest.sql');
 const SEED = read('seed.sql');
 
 const SUPABASE_STANDIN = `
@@ -47,6 +48,7 @@ before(async () => {
   db = new PGlite();
   await db.exec(SUPABASE_STANDIN);
   await db.exec(MIGRATION);
+  await db.exec(INTEREST);
   await db.exec(SEED);
   for (const [name, id] of Object.entries(USERS)) await db.query('insert into auth.users (id, email) values ($1, $2)', [id, `${name}@example.test`]);
   for (const role of ['admin', 'host', 'captain']) await db.query('update public.profiles set role = $1 where id = $2', [role, USERS[role]]);
@@ -165,4 +167,66 @@ test('deleting a trip removes its internal notes; deleting a user keeps their tr
   await as('admin', `insert into public.trip_internal (trip_id, internal_notes) values ($1, 'n')`, [id]);
   await as('admin', `delete from public.trips where id = $1`, [id]);
   assert.equal((await db.query('select count(*)::int as n from public.trip_internal where trip_id = $1', [id])).rows[0].n, 0);
+});
+
+// ── trip_interest: "Keep me posted" from the Coming Soon cards ─────────────────────────────────────────────
+const tripId = async (slug) => (await db.query('select id from public.trips where slug = $1', [slug])).rows[0].id;
+const INTEREST_ROW = 'insert into public.trip_interest (trip_id, trip_title, name, email) values ($1, $2, $3, $4)';
+
+test('trip_interest INSERT: anyone can sign up for a published trip; the row is tidied and stamped by the database', async () => {
+  const id = await tripId('mallorca');
+  assert.equal((await as('anon', INTEREST_ROW, [id, 'A little more Mallorca', '  Ana ', '  Ana@Example.COM '])).affectedRows, 1);
+  assert.equal((await as('guest', INTEREST_ROW, [id, 'A little more Mallorca', 'Ben', 'ben@example.com'])).affectedRows, 1);
+  const { rows } = await db.query('select name, email, trip_title, trip_id, created_at from public.trip_interest order by created_at');
+  assert.deepEqual(rows.map((r) => [r.name, r.email, r.trip_id]), [['Ana', 'ana@example.com', id], ['Ben', 'ben@example.com', id]]);
+  assert.ok(rows.every((r) => Date.now() - new Date(r.created_at).getTime() < 60000));
+});
+
+test('trip_interest: a repeat for the same trip stores nothing and says nothing; another trip is a new row', async () => {
+  const id = await tripId('mallorca');
+  const again = await as('anon', INTEREST_ROW, [id, 'A little more Mallorca', 'Ana', 'ANA@example.com']);
+  assert.equal(again.affectedRows, 0, 'no error, no row');
+  assert.equal((await as('anon', INTEREST_ROW, [await tripId('charleston'), 'Courtside in Charleston', 'Ana', 'ana@example.com'])).affectedRows, 1);
+  assert.equal((await db.query(`select count(*)::int as n from public.trip_interest where email = 'ana@example.com'`)).rows[0].n, 2);
+});
+
+test('trip_interest: visitors cannot read, change or delete it, forge its id or date, or sign up for a draft or a made-up trip', async () => {
+  const id = await tripId('mallorca');
+  const draft = await tripId('secret-draft');
+  for (const who of ['anon', 'guest', 'host', 'captain']) {
+    if (who === 'anon') await denied(as(who, 'select * from public.trip_interest'));
+    else assert.equal((await as(who, 'select * from public.trip_interest')).rows.length, 0, `${who} select`);
+    await denied(as(who, `update public.trip_interest set email = 'x@example.com'`));
+    if (who === 'anon') await denied(as(who, 'delete from public.trip_interest'));
+    else assert.equal((await as(who, 'delete from public.trip_interest')).affectedRows, 0, `${who} delete`);
+    await denied(as(who, INTEREST_ROW, [draft, 'Draft', 'X', `${who}-draft@example.com`]));
+    await denied(as(who, INTEREST_ROW, ['99999999-9999-4999-8999-999999999999', 'Nope', 'X', `${who}-nope@example.com`]));
+    await denied(as(who, INTEREST_ROW, [null, 'Nope', 'X', `${who}-null@example.com`]));
+    await denied(as(who, `insert into public.trip_interest (trip_id, trip_title, name, email, created_at) values ($1, 'T', 'X', '${who}-date@example.com', '2001-01-01')`, [id]));
+    await denied(as(who, `insert into public.trip_interest (id, trip_id, trip_title, name, email) values (gen_random_uuid(), $1, 'T', 'X', '${who}-id@example.com')`, [id]));
+    await denied(as(who, `${INTEREST_ROW} returning id`, [id, 'T', 'X', `${who}-returning@example.com`]));
+  }
+  for (const [name, email] of [['Ana', 'not-an-email'], ['Ana', 'a@b'], ['', 'a@example.com'], ['<script>', 'a@example.com'], ['Ana', 'a b@example.com'], ['Ana', '<a@example.com>']]) {
+    await assert.rejects(as('anon', INTEREST_ROW, [id, 'T', name, email]), /check constraint/, `${name} / ${email}`);
+  }
+  assert.equal((await db.query('select count(*)::int as n from public.trip_interest')).rows[0].n, 3);
+});
+
+test('trip_interest: admins read and delete; deleting a trip keeps its sign-ups', async () => {
+  assert.equal((await as('admin', 'select email from public.trip_interest')).rows.length, 3);
+  await denied(as('admin', `update public.trip_interest set email = 'x@example.com'`));
+  const id = (await as('admin', NEW_TRIP, ['interest-trip'])).rows[0].id;
+  await as('anon', INTEREST_ROW, [id, 'Test trip', 'Cy', 'cy@example.com']);
+  await as('admin', 'delete from public.trips where id = $1', [id]);
+  const kept = (await as('admin', `select trip_id, trip_title from public.trip_interest where email = 'cy@example.com'`)).rows;
+  assert.deepEqual(kept, [{ trip_id: null, trip_title: 'Test trip' }]);
+  assert.equal((await as('admin', `delete from public.trip_interest where email = 'cy@example.com'`)).affectedRows, 1);
+});
+
+test('trip_interest: a flood is stopped at 300 sign-ups an hour', async () => {
+  const id = await tripId('mallorca');
+  const have = (await db.query('select count(*)::int as n from public.trip_interest')).rows[0].n;
+  await db.query(`insert into public.trip_interest (trip_id, trip_title, name, email) select $1, 'T', 'Bot', 'bot' || g || '@example.com' from generate_series(1, $2::int) g`, [id, 300 - have]);
+  assert.equal((await db.query('select count(*)::int as n from public.trip_interest')).rows[0].n, 300);
+  await assert.rejects(as('anon', INTEREST_ROW, [id, 'T', 'One more', 'one-more@example.com']), /Too many sign-ups/);
 });

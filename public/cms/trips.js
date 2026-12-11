@@ -8,7 +8,8 @@
 //   courtsideTrips.list()             the trips to show now, in order (never empty unless the database says so).
 //   courtsideTrips.grid()             '<div class="grid" data-trips>…cards…</div>' for a page template.
 //   courtsideTrips.row()              the homepage's single sideways-scrolling row: the same cards at the same width,
-//                                     then the permanent "Make your own private trip" card, with arrow buttons.
+//                                     ordered live trips → the "Make your own private trip" card → Coming Soon.
+//   courtsideTrips.rowControls()      the ← → buttons for that row, for the section header.
 //   courtsideTrips.hostCard(slug)     one card in Katie's page wrapper (empty when that trip is gone).
 //   courtsideTrips.refresh()          re-read from Supabase and repaint every grid on the page.
 //
@@ -52,7 +53,9 @@
     var image = '<div class="card-image">' + (src ? '<img src="' + esc(src) + '" alt="' + esc(t.image_alt) + '">' : '') +
       (t.badge ? '<span class="tag image-tag">' + esc(t.badge) + '</span>' : '') + '</div>';
     var top = '<div class="eyebrow">' + esc(t.location) + '</div><h3>' + esc(t.title) + '</h3><p class="muted">' + lines(t.description) + '</p>';
-    var attrs = ' data-trip="' + esc(t.slug) + '"' + (t.id ? ' data-trip-id="' + esc(t.id) + '"' : '');
+    // data-kind drives the look (public/v2.css): "live" = a trip you can act on now (the whole card is its link),
+    // "soon" = a Coming Soon teaser (softer photo, opens the interest form instead of navigating).
+    var attrs = ' data-trip="' + esc(t.slug) + '"' + (t.id ? ' data-trip-id="' + esc(t.id) + '"' : '') + ' data-kind="' + (t.whole_card_link ? 'live' : 'soon') + '"';
     if (t.whole_card_link) {
       return '<article class="card"' + attrs + '><a href="' + href + '">' + image + '<div class="cardbody">' + top +
         '<div class="cardfoot"><span>' + esc(t.footer_note) + '</span><span>' + esc(t.cta_label) + '</span></div></div></a></article>';
@@ -79,27 +82,48 @@
   function find(slug) { for (var i = 0; i < trips.length; i++) if (trips[i].slug === slug) return trips[i]; return null; }
   function cards() { return trips.map(function (t) { return card(t); }).join(''); }
   function grid() { return '<div class="grid" data-trips' + (settled ? '' : ' data-trips-pending') + '>' + cards() + '</div>'; }
-  // The last card of the homepage row, for every visitor, always. Not a trip and not in the database: it is the
-  // door to /private-groups. Written by card() like every other card, so it has the same shape and the same crop.
+  // The "Make your own private trip" card: on the homepage row for every visitor, always. Not a trip and not in
+  // the database: it is the door to /private-groups. Written by card() like every other card, so it has the same
+  // shape and the same crop.
   var PRIVATE_TRIP = { slug: 'private-trip', title: 'Make your own private trip', location: 'ANYWHERE YOU WANT', description: 'Have a group and a destination in mind? Tell us where and when—we’ll handle the courts, the pro, and the stay.', badge: 'BESPOKE', footer_note: 'Private groups', cta_label: 'Start a trip ↗', inquiry_url: '/private-groups', whole_card_link: true, image_url: '/assets/private-trip.jpg', image_alt: 'Friends sharing a long outdoor dinner table at dusk' };
   function privateCard() { return card(PRIVATE_TRIP).replace('<article class="card"', '<article class="card" data-trip-fixed'); }
-  var CHEVRON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>';
-  function row() {
-    return '<div class="trip-row"><button type="button" class="trip-arrow trip-prev" data-trip-arrow="-1" aria-label="Previous trips" hidden>' + CHEVRON + '</button>' +
-      '<div class="grid trip-scroller" data-trips data-trips-row role="region" aria-label="Trips" tabindex="0"' + (settled ? '' : ' data-trips-pending') + '>' + cards() + privateCard() + '</div>' +
-      '<button type="button" class="trip-arrow trip-next" data-trip-arrow="1" aria-label="More trips" hidden>' + CHEVRON + '</button></div>';
+  // The homepage row's order: trips you can book now, then the private-trip card, then the Coming Soon teasers.
+  // Each group keeps the database's own order (display_order).
+  function rowCards() {
+    var live = '', soon = '';
+    for (var i = 0; i < trips.length; i++) { if (trips[i].whole_card_link) live += card(trips[i]); else soon += card(trips[i]); }
+    return live + privateCard() + soon;
   }
-  // Arrows show only when the row has more than fits, and only in a direction there is somewhere to go.
+  var ARROW = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>';
+  // The ← → buttons for the section header (next to "Explore the collection").
+  function rowControls() {
+    return '<div class="trip-arrows" hidden><button type="button" class="trip-prev" data-trip-arrow="-1" aria-label="Previous trips" disabled>' + ARROW + '</button>' +
+      '<button type="button" class="trip-next" data-trip-arrow="1" aria-label="More trips">' + ARROW + '</button></div>';
+  }
+  function row() {
+    return '<div class="trip-row"><div class="grid trip-scroller" data-trips data-trips-row role="region" aria-label="Trips" tabindex="0"' + (settled ? '' : ' data-trips-pending') + '>' + rowCards() + '</div></div>';
+  }
+  // Keeps the header arrows and the edge fades in step with the row: arrows appear only when the row has more
+  // than fits and fade at either end; the left fade shows only once the row has moved, the right while more remains.
   function arrows() {
-    var rows = document.querySelectorAll('[data-trips-row]');
-    for (var i = 0; i < rows.length; i++) {
-      var el = rows[i];
-      var wrap = el.parentNode;
+    if (!document.querySelectorAll) return;
+    // The visible page width without a classic scrollbar (100vw would include it and push the page sideways).
+    document.documentElement.style.setProperty('--trip-vw', document.documentElement.clientWidth + 'px');
+    var sections = document.querySelectorAll('[data-trips-section]');
+    for (var i = 0; i < sections.length; i++) {
+      var el = sections[i].querySelector('[data-trips-row]');
+      if (!el) continue;
       var max = el.scrollWidth - el.clientWidth;
-      var prev = wrap.querySelector('.trip-prev');
-      var next = wrap.querySelector('.trip-next');
-      if (prev) prev.hidden = !(max > 4 && el.scrollLeft > 4);
-      if (next) next.hidden = !(max > 4 && el.scrollLeft < max - 4);
+      var more = max > 4;
+      var atStart = el.scrollLeft <= 4;
+      var atEnd = el.scrollLeft >= max - 4;
+      el.parentNode.classList.toggle('can-prev', more && !atStart);
+      el.parentNode.classList.toggle('can-next', more && !atEnd);
+      var ctl = sections[i].querySelector('.trip-arrows');
+      if (!ctl) continue;
+      ctl.hidden = !more;
+      ctl.querySelector('.trip-prev').disabled = atStart;
+      ctl.querySelector('.trip-next').disabled = atEnd;
     }
   }
   function step(el, dir) {
@@ -121,7 +145,7 @@
     for (i = 0; i < grids.length; i++) {
       var isRow = grids[i].hasAttribute('data-trips-row');
       var left = grids[i].scrollLeft; // a repaint must not throw the row back to its start
-      grids[i].innerHTML = cards() + (isRow ? privateCard() : '');
+      grids[i].innerHTML = isRow ? rowCards() : cards();
       if (isRow && left && grids[i].scrollTo) grids[i].scrollTo({ left: left, behavior: 'instant' });
       grids[i].removeAttribute('data-trips-pending');
       var section = grids[i].closest('[data-trips-section]');
@@ -164,16 +188,105 @@
     }).catch(function () { settle(); return list(); }).then(function (out) { clearTimeout(timer); return out; });
   }
 
-  window.courtsideTrips = { on: ON, card: card, list: list, find: find, grid: grid, row: row, arrows: arrows, hostCard: hostCard, refresh: refresh, paint: paint, FALLBACK: FALLBACK, COLUMNS: COLUMNS, safeLink: safeLink };
+  window.courtsideTrips = { on: ON, openInterest: openInterest, card: card, list: list, find: find, grid: grid, row: row, rowControls: rowControls, arrows: arrows, hostCard: hostCard, refresh: refresh, paint: paint, FALLBACK: FALLBACK, COLUMNS: COLUMNS, safeLink: safeLink };
 
-  // The row's arrows (the page around it is rebuilt on every view, so these listen on the document).
+  // ── "Keep me posted" for a Coming Soon trip ────────────────────────────────────────────────────────────────
+  // One small dialog: the trip's photo, where it is, its name, and a first name + email. Saved with a plain
+  // request to Supabase's trip_interest table, which visitors can add to and never read. The Google Sheet
+  // waitlist is a different thing and is not involved.
+  var EMAIL = /^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/;
+  function openInterest(t) {
+    var old = document.querySelector('dialog.trip-interest');
+    if (old) old.remove();
+    var d = document.createElement('dialog');
+    if (!d.showModal) return false;
+    d.className = 'trip-interest';
+    d.setAttribute('aria-labelledby', 'ti-title');
+    var src = safeImage(t.image_url, false);
+    d.innerHTML = '<button type="button" class="ti-x" aria-label="Close">×</button>' +
+      '<div class="ti-photo">' + (src ? '<img src="' + esc(src) + '" alt="' + esc(t.image_alt) + '">' : '') + '</div>' +
+      '<div class="ti-body"><div class="eyebrow">' + esc(t.location || 'Coming soon') + '</div><h2 id="ti-title">' + esc(t.title) + '</h2>' +
+      '<div class="ti-ask"><p class="ti-line">Dates and hosts are still forming. Leave your email and we’ll reach out first.</p>' +
+      '<form class="ti-form" novalidate><div class="ti-fields"><label for="ti-name">First name</label><input id="ti-name" name="name" type="text" autocomplete="given-name" maxlength="80" required>' +
+      '<label for="ti-email">Email</label><input id="ti-email" name="email" type="email" autocomplete="email" inputmode="email" autocapitalize="none" spellcheck="false" maxlength="254" required></div>' +
+      '<input class="ti-hp" name="website" type="text" tabindex="-1" autocomplete="off" aria-hidden="true">' +
+      '<p class="ti-error" role="alert"></p><button type="submit" class="btn ti-send">Keep me posted</button>' +
+      '<p class="ti-note">We’ll only use this to tell you about this trip. <a href="/privacy">Privacy</a></p></form></div>' +
+      '<div class="ti-done" hidden tabindex="-1"><p class="ti-line"><strong>You’re on the list.</strong></p><p class="ti-line ti-done-text"></p><button type="button" class="btn ti-close">Done</button></div></div>';
+    document.body.appendChild(d);
+    var form = d.querySelector('form');
+    var error = d.querySelector('.ti-error');
+    var send = d.querySelector('.ti-send');
+    var busy = false;
+    function close() { d.close(); d.remove(); }
+    function done(name) {
+      d.querySelector('.ti-ask').hidden = true;
+      var box = d.querySelector('.ti-done');
+      box.querySelector('.ti-done-text').textContent = 'Thanks' + (name ? ', ' + name : '') + '. We’ll email you first when ' + t.title + ' has dates and a host.';
+      box.hidden = false;
+      box.querySelector('.ti-close').focus();
+      try { if (window.courtsideAnalytics && window.courtsideAnalytics.lead) window.courtsideAnalytics.lead('trip_interest'); } catch (e) { /* analytics is optional */ }
+    }
+    d.querySelector('.ti-x').addEventListener('click', close);
+    d.querySelector('.ti-close').addEventListener('click', close);
+    d.addEventListener('click', function (e) { if (e.target === d) close(); }); // a click on the backdrop
+    d.addEventListener('cancel', function (e) { e.preventDefault(); close(); });
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      if (busy) return;
+      var name = String(form.elements.name.value || '').trim();
+      var email = String(form.elements.email.value || '').trim();
+      form.elements.name.removeAttribute('aria-invalid');
+      form.elements.email.removeAttribute('aria-invalid');
+      if (!name || /[<>]/.test(name)) { error.textContent = 'Add your first name.'; form.elements.name.setAttribute('aria-invalid', 'true'); form.elements.name.focus(); return; }
+      if (!EMAIL.test(email)) { error.textContent = 'Check your email address.'; form.elements.email.setAttribute('aria-invalid', 'true'); form.elements.email.focus(); return; }
+      error.textContent = '';
+      if (form.elements.website.value) { done(name); return; } // a bot filled the hidden field: look successful, send nothing
+      busy = true; send.disabled = true; send.textContent = 'Sending…';
+      fetch(URL_BASE + '/rest/v1/trip_interest', {
+        method: 'POST',
+        headers: { apikey: KEY, authorization: 'Bearer ' + KEY, 'content-type': 'application/json', prefer: 'return=minimal' },
+        body: JSON.stringify({ trip_id: t.id, trip_title: String(t.title).slice(0, 80), name: name.slice(0, 80), email: email }),
+      }).then(function (res) {
+        if (!res.ok) throw new Error('interest ' + res.status);
+        done(name);
+      }).catch(function () {
+        busy = false; send.disabled = false; send.textContent = 'Keep me posted';
+        error.textContent = 'That didn’t send. Check your connection and try again.';
+      });
+    });
+    d.showModal();
+    form.elements.name.focus();
+    return true;
+  }
+  // Can this card open the form? Only a real database trip (the built-in copy has no id to file the sign-up under).
+  function interestTrip(cardEl) {
+    var id = cardEl.getAttribute('data-trip-id');
+    if (!ON || !/^[0-9a-f]{8}-[0-9a-f]{4}-/.test(String(id || ''))) return null;
+    for (var i = 0; i < trips.length; i++) if (trips[i].id === id) return trips[i];
+    return null;
+  }
+
   if (document.addEventListener) {
     document.addEventListener('click', function (e) {
-      var b = e.target && e.target.closest ? e.target.closest('[data-trip-arrow]') : null;
-      if (!b) return;
-      var el = b.parentNode.querySelector('[data-trips-row]');
-      if (el) step(el, Number(b.getAttribute('data-trip-arrow')));
-    });
+      if (!e.target || !e.target.closest) return;
+      // The header arrows.
+      var b = e.target.closest('[data-trip-arrow]');
+      if (b) {
+        var section = b.closest('[data-trips-section]');
+        var el = section && section.querySelector('[data-trips-row]');
+        if (el) step(el, Number(b.getAttribute('data-trip-arrow')));
+        return;
+      }
+      // A Coming Soon card: a click anywhere on it (or on its link) opens the interest form. With Edit Mode on
+      // the card does nothing (its Edit and Delete buttons are handled by Edit Mode before this runs).
+      var soon = e.target.closest('[data-trips] .card[data-kind="soon"]');
+      if (!soon || e.target.closest('.cms-tools') || e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;
+      if (document.body.classList.contains('cms-edit')) { e.preventDefault(); e.stopPropagation(); return; }
+      var t = interestTrip(soon);
+      if (t && openInterest(t)) { e.preventDefault(); e.stopPropagation(); }
+      // otherwise (CMS off, or the database not reached) the card's own link works as it always has
+    }, true);
     document.addEventListener('scroll', function (e) { if (e.target && e.target.hasAttribute && e.target.hasAttribute('data-trips-row')) arrows(); }, true);
     document.addEventListener('courtside:view', arrows);
     window.addEventListener('resize', arrows);

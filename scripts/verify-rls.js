@@ -59,6 +59,15 @@ check('visitor cannot list the bucket', refused(r) || (r.status === 200 && Array
 r = await call('GET', '/storage/v1/bucket/trip-images');
 check('visitor cannot read bucket settings', r.status >= 400, String(r.status));
 
+r = await call('GET', '/rest/v1/trip_interest?select=*');
+check('visitor cannot read trip_interest', refused(r), String(r.status));
+r = await call('POST', '/rest/v1/trip_interest', { trip_id: '99999999-9999-4999-8999-999999999999', trip_title: 'No such trip', name: 'Probe', email: 'probe@example.com' }, { prefer: 'return=minimal' });
+check('visitor cannot sign up for a trip that does not exist', refused(r), String(r.status));
+r = await call('PATCH', '/rest/v1/trip_interest?email=eq.probe@example.com', { email: 'x@example.com' });
+check('visitor cannot edit trip_interest', refused(r), String(r.status));
+r = await call('DELETE', '/rest/v1/trip_interest?email=eq.probe@example.com');
+check('visitor cannot delete from trip_interest', refused(r), String(r.status));
+
 const failed = results.filter((ok) => !ok).length;
 console.log(failed ? `\n${failed} boundary check(s) FAILED` : `\nall ${results.length} checks passed`);
 process.exit(failed ? 1 : 0);

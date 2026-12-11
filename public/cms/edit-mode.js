@@ -97,7 +97,7 @@
     add.type = 'button';
     add.className = 'cms-add';
     add.innerHTML = '<span class="cms-plus" aria-hidden="true">+</span><span>Add Trip</span>';
-    grid.insertBefore(add, grid.querySelector('[data-trip-fixed]')); // after the last trip, before the permanent private-trip card
+    grid.appendChild(add); // the very end of the row
     if (T.arrows) T.arrows();
     // Shown only while the cards on screen are the built-in copy; cleared as soon as the database's own arrive.
     var offline = cards.length > 0 && !isUuid(cards[0].getAttribute('data-trip-id'));

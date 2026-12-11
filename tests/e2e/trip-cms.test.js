@@ -44,7 +44,7 @@ const contexts = new Set();
 async function open({ as = null, down = false, viewport = { width: 1440, height: 900 }, at = '/', denyWrites = false } = {}) {
   const context = await browser.newContext({ baseURL: srv.base, viewport });
   contexts.add(context);
-  const db = { trips: seedRows(), internal: new Map(), files: new Map(), calls: [], scripts: [], denyWrites };
+  const db = { trips: seedRows(), internal: new Map(), files: new Map(), interest: [], interestDown: false, calls: [], scripts: [], denyWrites };
   const adminToken = sessionFor('admin').access_token;
   await context.route('**/cms/supabase-config.js', (route) => route.fulfill({ status: 200, contentType: 'text/javascript', body: CONFIG }));
   await context.route('**/cms/*.js', (route) => { db.scripts.push(new URL(route.request().url()).pathname); return route.fallback(); });
@@ -82,6 +82,15 @@ async function open({ as = null, down = false, viewport = { width: 1440, height:
       for (const r of rows) db.internal.set(r.trip_id, r);
       return json(201, []);
     }
+    if (p === '/rest/v1/trip_interest') {
+      if (req.method() === 'GET') return isAdmin ? json(200, db.interest) : json(401, { code: '42501', message: 'permission denied for table trip_interest' });
+      if (req.method() === 'POST') {
+        if (db.interestDown) return json(500, { message: 'down' });
+        if (!db.trips.some((t) => t.id === body.trip_id && t.status === 'published')) return rls();
+        db.interest.push({ ...body, prefer: h.prefer });
+        return route.fulfill({ status: 201, headers: cors });
+      }
+    }
     if (p.startsWith('/storage/v1/object/public/trip-images/')) {
       const f = db.files.get(p.split('/').pop());
       return f ? route.fulfill({ status: 200, contentType: 'image/jpeg', headers: cors, body: f }) : route.fulfill({ status: 404, headers: cors });
@@ -102,7 +111,7 @@ async function open({ as = null, down = false, viewport = { width: 1440, height:
   await page.waitForSelector('[data-trips]:not([data-trips-pending]) .card, [data-trip-host]:not([data-trips-pending])', { state: 'attached' });
   return { page, db, errors, context };
 }
-const strip = (html) => html.replace(/ data-trip(-id)?="[^"]*"/g, '');
+const strip = (html) => html.replace(/ data-(trip|trip-id|kind)="[^"]*"/g, '');
 const cardsHtml = (page) => page.$$eval('[data-trips-section] [data-trips] > .card:not([data-trip-fixed])', (els) => els.map((e) => { const c = e.cloneNode(true); c.querySelectorAll('.cms-tools').forEach((t) => t.remove()); return c.outerHTML; }));
 const titles = (page) => page.$$eval('[data-trips-section] [data-trips] > .card:not([data-trip-fixed]) h3', (els) => els.map((e) => e.textContent));
 const editOn = async (page) => { await page.waitForSelector('.cms-bar'); await page.click('.cms-switch'); await page.waitForSelector('.cms-add'); };
@@ -139,7 +148,7 @@ describe('trip cards from Supabase and homepage Edit Mode', { skip: playwright ?
 
   test('a visitor at 390px: one column and the 260px crop, as before', async () => {
     const { page } = await open({ viewport: { width: 390, height: 844 } });
-    const css = await page.$eval('[data-trips] .card-image', (el) => ({ h: getComputedStyle(el).height, w: Math.round(el.getBoundingClientRect().width), row: Math.round(el.closest('.trip-row').getBoundingClientRect().width) }));
+    const css = await page.$eval('[data-trips] .card-image', (el) => ({ h: getComputedStyle(el).height, w: Math.round(el.getBoundingClientRect().width), row: Math.round(document.querySelector('[data-trips-section] .sectiontop').getBoundingClientRect().width) }));
     assert.equal(css.h, '260px');
     assert.ok(Math.abs(css.w - css.row) <= 2, 'one card fills the row, as the single column did');
   });
@@ -275,7 +284,7 @@ describe('trip cards from Supabase and homepage Edit Mode', { skip: playwright ?
     const published = strip((await cardsHtml(page))[3]);
     const previewed = strip(pv.html).replace(/src="blob:[^"]*"/, `src="${row.image_url}"`).replace('alt=""', 'alt="Geneva in May"');
     assert.equal(published, previewed);
-    assert.equal(await page.$eval('[data-trips] > .card[data-trip-id]:nth-of-type(4) img', (i) => i.complete && i.naturalWidth), 1440);
+    assert.equal(await page.$eval('[data-trip^="geneva-in-may"] img', (i) => i.complete && i.naturalWidth), 1440);
     assert.deepEqual(errors, []);
   });
 
@@ -398,7 +407,15 @@ describe('trip cards from Supabase and homepage Edit Mode', { skip: playwright ?
     const r = document.querySelector('[data-trips-row]');
     const kids = [...r.children];
     const tops = kids.map((k) => Math.round(k.getBoundingClientRect().top));
-    return { n: kids.length, widths: kids.map((k) => Math.round(k.getBoundingClientRect().width)), oneLine: tops.every((t) => t === tops[0]), rowW: r.parentNode.getBoundingClientRect().width, left: Math.round(r.scrollLeft), max: r.scrollWidth - r.clientWidth, prev: !document.querySelector('.trip-prev').hidden && getComputedStyle(document.querySelector('.trip-prev')).display !== 'none', next: !document.querySelector('.trip-next').hidden && getComputedStyle(document.querySelector('.trip-next')).display !== 'none', pageOverflow: document.documentElement.scrollWidth - innerWidth, order: kids.map((k) => k.matches('.cms-add') ? '+' : k.hasAttribute('data-trip-fixed') ? 'private' : k.getAttribute('data-trip')), snap: getComputedStyle(r).scrollSnapType, overflowX: getComputedStyle(r).overflowX };
+    const head = document.querySelector('[data-trips-section] .sectiontop').getBoundingClientRect();
+    const ctl = document.querySelector('[data-trips-section] .trip-arrows');
+    const shown = !ctl.hidden && getComputedStyle(ctl).display !== 'none';
+    const fade = (pseudo) => getComputedStyle(r.parentNode, pseudo).opacity;
+    return { n: kids.length, widths: kids.map((k) => Math.round(k.getBoundingClientRect().width)), lefts: kids.map((k) => Math.round(k.getBoundingClientRect().left)), oneLine: tops.every((t) => t === tops[0]),
+      rowW: head.width, contentLeft: Math.round(head.left), headingLeft: Math.round(document.querySelector('[data-trips-section] h2').getBoundingClientRect().left), trackLeft: Math.round(r.getBoundingClientRect().left), trackW: Math.round(r.getBoundingClientRect().width), vw: document.documentElement.clientWidth,
+      left: Math.round(r.scrollLeft), max: r.scrollWidth - r.clientWidth, arrowsShown: shown, prev: shown && !ctl.querySelector('.trip-prev').disabled, next: shown && !ctl.querySelector('.trip-next').disabled,
+      fadeLeft: fade('::before'), fadeRight: fade('::after'), pageOverflow: document.documentElement.scrollWidth - innerWidth,
+      order: kids.map((k) => k.matches('.cms-add') ? '+' : k.hasAttribute('data-trip-fixed') ? 'private' : k.getAttribute('data-trip')), snap: getComputedStyle(r).scrollSnapType, overflowX: getComputedStyle(r).overflowX };
   });
 
   test('homepage row: one line, cards exactly a grid column wide, the private-trip card last, a peek of the next card, arrows only when needed', async () => {
@@ -407,7 +424,7 @@ describe('trip cards from Supabase and homepage Edit Mode', { skip: playwright ?
     const gridCard = await grid.page.$eval('[data-trips] > .card', (c) => ({ w: Math.round(c.getBoundingClientRect().width), display: getComputedStyle(c.parentNode).display, cols: getComputedStyle(c.parentNode).gridTemplateColumns.split(' ').length, fixed: document.querySelectorAll('[data-trip-fixed]').length, arrows: document.querySelectorAll('.trip-arrow').length }));
     assert.deepEqual({ ...gridCard, w: 0 }, { w: 0, display: 'grid', cols: 3, fixed: 0, arrows: 0 }, '/trips stays a three-column grid with no private card and no arrows');
     let st = await rowState(page);
-    assert.deepEqual(st.order, ['spanish-offseason', 'mallorca', 'charleston', 'private']);
+    assert.deepEqual(st.order, ['spanish-offseason', 'private', 'mallorca', 'charleston'], 'live → private → coming soon');
     assert.ok(st.oneLine, 'nothing wraps');
     // The homepage's three-column grid gave each card (row width - two 25px gaps) / 3. The row keeps that width.
     const col = Math.round((st.rowW - 50) / 3);
@@ -417,8 +434,16 @@ describe('trip cards from Supabase and homepage Edit Mode', { skip: playwright ?
     assert.match(st.snap, /^x /);
     assert.equal(st.pageOverflow, 0, 'the page itself never scrolls sideways');
     assert.deepEqual({ prev: st.prev, next: st.next }, { prev: false, next: true }, 'four cards: only the forward arrow');
-    const peek = await page.evaluate(() => { const r = document.querySelector('[data-trips-row]').getBoundingClientRect(); const c = document.querySelector('[data-trip-fixed]').getBoundingClientRect(); return Math.round(r.right - c.left); });
+    const peek = st.vw - st.lefts[3];
     assert.ok(peek >= 20 && peek <= 120, `a subtle peek of the fourth card (${peek}px)`);
+    // full-bleed track, aligned start, fades and header arrows
+    assert.deepEqual({ trackLeft: st.trackLeft, trackW: st.trackW }, { trackLeft: 0, trackW: st.vw }, 'the track spans the window');
+    assert.equal(st.lefts[0], st.headingLeft, 'the first card starts under the heading');
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('.trip-row'), '::after').opacity === '1');
+    assert.equal(st.fadeLeft, '0', 'right fade only, at the start');
+    assert.equal(await page.$('.trip-row button, [data-trips-row] button'), null, 'no arrow floats over the photography');
+    const head = await page.$eval('.trip-head-actions', (a) => { const link = a.querySelector('a.textlink').getBoundingClientRect(); const b = [...a.querySelectorAll('.trip-arrows button')].map((x) => x.getBoundingClientRect()); const h2 = document.querySelector('[data-trips-section] h2').getBoundingClientRect(); return { afterLink: b[0].left > link.right, sameRow: Math.abs((b[0].top + b[0].height / 2) - (link.top + link.height / 2)) < 14, inHeader: b[0].bottom <= h2.bottom + 2, round: getComputedStyle(a.querySelector('button')).borderRadius, size: Math.round(b[0].width), faded: getComputedStyle(a.querySelector('.trip-prev')).opacity }; });
+    assert.deepEqual(head, { afterLink: true, sameRow: true, inHeader: true, round: '50%', size: 40, faded: '0.32' });
     // the private card: the same card, the same crop, a link to /private-groups
     const priv = await page.$eval('[data-trip-fixed]', (c) => { const i = c.querySelector('img'); const s = getComputedStyle(i); return { href: c.querySelector('a').getAttribute('href'), whole: c.firstElementChild.tagName, badge: c.querySelector('.image-tag').textContent, eyebrow: c.querySelector('.eyebrow').textContent, title: c.querySelector('h3').textContent, text: c.querySelector('p').textContent, foot: [...c.querySelectorAll('.cardfoot span')].map((x) => x.textContent), src: i.getAttribute('src'), h: getComputedStyle(c.querySelector('.card-image')).height, fit: s.objectFit, pos: s.objectPosition, loaded: i.naturalWidth, id: c.getAttribute('data-trip-id') }; });
     assert.deepEqual(priv, { href: '/private-groups', whole: 'A', badge: 'BESPOKE', eyebrow: 'ANYWHERE YOU WANT', title: 'Make your own private trip', text: 'Have a group and a destination in mind? Tell us where and when—we’ll handle the courts, the pro, and the stay.', foot: ['Private groups', 'Start a trip ↗'], src: '/assets/private-trip.jpg', h: '245px', fit: 'cover', pos: '50% 35%', loaded: 1080, id: null });
@@ -427,6 +452,8 @@ describe('trip cards from Supabase and homepage Edit Mode', { skip: playwright ?
     await page.waitForFunction(() => { const r = document.querySelector('[data-trips-row]'); return r.scrollLeft >= r.scrollWidth - r.clientWidth - 2; });
     st = await rowState(page);
     assert.deepEqual({ prev: st.prev, next: st.next }, { prev: true, next: false });
+    assert.ok(st.lefts[0] < st.contentLeft - 100, 'cards glide past the heading line toward the window edge');
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('.trip-row'), '::before').opacity === '1' && getComputedStyle(document.querySelector('.trip-row'), '::after').opacity === '0');
     await page.click('.trip-prev');
     await page.waitForFunction(() => document.querySelector('[data-trips-row]').scrollLeft <= 2);
     // seven trips: still one line, and one click moves exactly one card + gap
@@ -435,7 +462,7 @@ describe('trip cards from Supabase and homepage Edit Mode', { skip: playwright ?
     st = await rowState(page);
     assert.equal(st.n, 8);
     assert.ok(st.oneLine && st.widths.every((w) => w === col));
-    assert.equal(st.order.at(-1), 'private');
+    assert.equal(st.order[1], 'private');
     await page.click('.trip-next');
     await page.waitForFunction((w) => Math.abs(document.querySelector('[data-trips-row]').scrollLeft - (w + 25)) <= 2, col);
     // a repaint (new data arriving) leaves the row where the visitor scrolled it
@@ -447,7 +474,8 @@ describe('trip cards from Supabase and homepage Edit Mode', { skip: playwright ?
     db.trips = db.trips.slice(0, 2);
     await page.evaluate(() => window.courtsideTrips.refresh());
     st = await rowState(page);
-    assert.deepEqual({ n: st.n, prev: st.prev, next: st.next, max: st.max <= 4 }, { n: 3, prev: false, next: false, max: true });
+    assert.deepEqual({ n: st.n, arrows: st.arrowsShown, max: st.max <= 4 }, { n: 3, arrows: false, max: true });
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('.trip-row'), '::after').opacity === '0'); // nothing more to see: no fade
     // no trips at all: the private card still stands
     db.trips = [];
     await page.evaluate(() => window.courtsideTrips.refresh());
@@ -459,28 +487,147 @@ describe('trip cards from Supabase and homepage Edit Mode', { skip: playwright ?
     assert.deepEqual(errors, []);
   });
 
-  test('homepage row on a phone and a tablet: swipeable, one card (or three) wide, no arrows on the phone, no sideways page scroll', async () => {
+  test('homepage row at wide desktop, laptop, tablet and phone: aligned with the heading, full-bleed, right column width, no sideways page scroll', async () => {
+    for (const [w, h, perRow] of [[2560, 1300, 3], [1920, 1080, 3], [1280, 720, 3], [1024, 768, 3], [390, 844, 1]]) {
+      const { page } = await open({ viewport: { width: w, height: h } });
+      const st = await rowState(page);
+      const col = perRow === 3 ? Math.round((st.rowW - 50) / 3) : Math.round(st.rowW);
+      assert.ok(st.oneLine && st.n === 4, `${w}: one line`);
+      assert.ok(st.widths.every((x) => Math.abs(x - col) <= 1), `${w}: card width ${st.widths[0]} vs column ${col}`);
+      assert.ok(Math.abs(st.lefts[0] - st.headingLeft) <= 1, `${w}: first card under the heading (${st.lefts[0]} vs ${st.headingLeft})`);
+      assert.deepEqual({ trackLeft: st.trackLeft, trackW: st.trackW, pageOverflow: st.pageOverflow }, { trackLeft: 0, trackW: st.vw, pageOverflow: 0 }, `${w}: full-bleed without widening the page`);
+      assert.equal(st.max > 4, true, `${w}: scrolls`);
+      assert.equal(st.arrowsShown, w > 800, `${w}: header arrows on desktop only`);
+      if (w === 2560) assert.ok(st.lefts[3] + st.widths[3] <= st.vw && st.lefts[3] > st.contentLeft + st.rowW, 'on a wide monitor the fourth card shows in full, beyond the page container');
+      if (w === 390) {
+        assert.ok(st.vw - st.lefts[1] >= 6, 'the next card peeks in');
+        await page.evaluate(() => document.querySelector('[data-trips-row]').scrollTo({ left: 99999, behavior: 'instant' }));
+        await page.waitForFunction((x) => Math.abs(document.querySelector('[data-trips-row]').lastElementChild.getBoundingClientRect().left - x) <= 2, st.contentLeft);
+      }
+    }
+  });
+
+  test('ordering: live trips in their order, then the private card, then Coming Soon in theirs; /trips keeps plain database order', async () => {
+    const { page, db } = await open();
+    db.trips.push({ ...seedRows()[0], id: '66666666-6666-4666-8666-666666666666', slug: 'geneva-live', title: 'Geneva', display_order: 25 });
+    db.trips.push({ ...seedRows()[1], id: '77777777-7777-4777-8777-777777777777', slug: 'early-soon', title: 'Early teaser', display_order: 5 });
+    await page.evaluate(() => window.courtsideTrips.refresh());
+    assert.deepEqual((await rowState(page)).order, ['spanish-offseason', 'geneva-live', 'private', 'early-soon', 'mallorca', 'charleston']);
+    const grid = await open({ at: '/trips' });
+    grid.db.trips = db.trips;
+    await grid.page.evaluate(() => window.courtsideTrips.refresh());
+    assert.deepEqual(await grid.page.$$eval('[data-trips] > .card', (c) => c.map((x) => x.getAttribute('data-trip'))), ['early-soon', 'spanish-offseason', 'mallorca', 'geneva-live', 'charleston']);
+  });
+
+  test('visual hierarchy: live and private cards are full colour with a dark badge and a hover lift; Coming Soon is softened, recessed and does not zoom', async () => {
+    const { page } = await open();
+    const look = (sel) => page.$eval(sel, (c) => { const i = getComputedStyle(c.querySelector('img')); const t = getComputedStyle(c.querySelector('.image-tag')); const s = getComputedStyle(c); return { filter: i.filter, bg: s.backgroundColor, badgeBg: t.backgroundColor, badgeColor: t.color, pill: parseFloat(t.borderRadius) > 100, cursor: s.cursor, h: getComputedStyle(c.querySelector('.card-image')).height, pos: i.objectPosition }; });
+    const live = { filter: 'none', bg: 'rgb(255, 253, 248)', badgeBg: 'rgb(38, 56, 44)', badgeColor: 'rgb(255, 255, 255)', pill: true, cursor: 'auto', h: '245px', pos: '50% 35%' };
+    assert.deepEqual(await look('[data-trip="spanish-offseason"]'), live);
+    assert.deepEqual(await look('[data-trip-fixed]'), live);
+    const soon = await look('[data-trip="mallorca"]');
+    assert.deepEqual({ ...soon, badgeBg: 0 }, { filter: 'saturate(0.55) brightness(0.97)', bg: 'rgb(242, 239, 231)', badgeBg: 0, badgeColor: 'rgb(109, 105, 94)', pill: true, cursor: 'pointer', h: '245px', pos: '50% 35%' });
+    assert.match(soon.badgeBg, /^rgba\(239, 235, 226, 0\.7/);
+    // hover: live lifts and zooms to 1.03; coming soon stays still
+    await page.hover('[data-trip="spanish-offseason"] h3');
+    await page.waitForFunction(() => { const c = document.querySelector('[data-trip="spanish-offseason"]'); return getComputedStyle(c).boxShadow !== 'none' && getComputedStyle(c.querySelector('img')).transform === 'matrix(1.03, 0, 0, 1.03, 0, 0)'; });
+    await page.hover('[data-trip="mallorca"] h3');
+    await page.waitForTimeout(500);
+    assert.deepEqual(await page.$eval('[data-trip="mallorca"]', (c) => ({ shadow: getComputedStyle(c).boxShadow, zoom: getComputedStyle(c.querySelector('img')).transform })), { shadow: 'none', zoom: 'none' });
+    // the same hierarchy on /trips
+    const grid = await open({ at: '/trips' });
+    assert.equal((await grid.page.$eval('[data-trip="mallorca"] img', (i) => getComputedStyle(i).filter)), 'saturate(0.55) brightness(0.97)');
+  });
+
+  test('Coming Soon → the interest dialog: opens from anywhere on the card, saves first name + email for that trip, then confirms', async () => {
+    const { page, db, errors } = await open();
+    await page.click('[data-trip="mallorca"] h3');
+    await page.waitForSelector('dialog.trip-interest[open]');
+    assert.equal(new URL(page.url()).hash, '', 'the old #/waitlist link is not followed');
+    const shown = await page.$eval('dialog.trip-interest', (d) => ({ img: d.querySelector('.ti-photo img').getAttribute('src'), eyebrow: d.querySelector('.eyebrow').textContent, title: d.querySelector('h2').textContent, line: d.querySelector('.ti-ask .ti-line').textContent, fields: [...d.querySelectorAll('.ti-fields label')].map((l) => l.textContent), button: d.querySelector('.ti-send').textContent, focus: document.activeElement.name }));
+    assert.deepEqual(shown, { img: '/assets/mallorca.jpg', eyebrow: 'THE MEDITERRANEAN', title: 'A little more Mallorca', line: 'Dates and hosts are still forming. Leave your email and we’ll reach out first.', fields: ['First name', 'Email'], button: 'Keep me posted', focus: 'name' });
+    await page.click('.ti-send');
+    assert.equal(await page.textContent('.ti-error'), 'Add your first name.');
+    await page.fill('#ti-name', 'Ana');
+    await page.fill('#ti-email', 'not-an-email');
+    await page.click('.ti-send');
+    assert.equal(await page.textContent('.ti-error'), 'Check your email address.');
+    assert.equal(db.interest.length, 0);
+    db.interestDown = true;
+    await page.fill('#ti-email', 'ana@example.com');
+    await page.click('.ti-send');
+    await page.waitForFunction(() => /didn’t send/.test(document.querySelector('.ti-error').textContent));
+    assert.equal(await page.inputValue('#ti-email'), 'ana@example.com', 'the form keeps what was typed');
+    db.interestDown = false;
+    await page.click('.ti-send');
+    await page.waitForSelector('.ti-done:not([hidden])');
+    assert.deepEqual(db.interest, [{ trip_id: '22222222-2222-4222-8222-222222222222', trip_title: 'A little more Mallorca', name: 'Ana', email: 'ana@example.com', prefer: 'return=minimal' }]);
+    assert.equal(await page.textContent('.ti-done'), 'You’re on the list.Thanks, Ana. We’ll email you first when A little more Mallorca has dates and a host.Done');
+    assert.equal(await page.isVisible('.ti-form'), false);
+    await page.click('.ti-close');
+    await page.waitForSelector('dialog.trip-interest', { state: 'detached' });
+    // the card's own link opens it too, for the trip that was clicked; Escape closes
+    await page.click('[data-trip="charleston"] .cardfoot a');
+    await page.waitForSelector('dialog.trip-interest[open]');
+    assert.equal(await page.textContent('#ti-title'), 'Courtside in Charleston');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('dialog.trip-interest', { state: 'detached' });
+    // a bot that fills the hidden field is thanked and nothing is sent
+    await page.click('[data-trip="charleston"] h3');
+    await page.fill('#ti-name', 'Bot'); await page.fill('#ti-email', 'bot@example.com');
+    await page.$eval('.ti-hp', (el) => { el.value = 'http://spam.example'; });
+    await page.click('.ti-send');
+    await page.waitForSelector('.ti-done:not([hidden])');
+    assert.equal(db.interest.length, 1);
+    await page.click('.ti-x');
+    // live and private cards still just navigate
+    await page.click('[data-trip="spanish-offseason"] h3');
+    await page.waitForFunction(() => location.pathname === '/trips/spanish-offseason');
+    assert.equal(await page.$('dialog.trip-interest'), null);
+    // and the same dialog on /trips
+    const grid = await open({ at: '/trips' });
+    await grid.page.click('[data-trip="mallorca"] .card-image');
+    await grid.page.waitForSelector('dialog.trip-interest[open]');
+    assert.deepEqual(errors, []);
+  });
+
+  test('interest dialog on a phone fits the screen; with the CMS off or the database unreachable the card’s link works as before', async () => {
     const phone = await open({ viewport: { width: 390, height: 844 } });
-    let st = await rowState(phone.page);
-    assert.ok(st.oneLine && st.n === 4);
-    assert.ok(st.widths.every((w) => Math.abs(w - st.rowW) <= 1), 'each card fills the row');
-    assert.deepEqual({ prev: st.prev, next: st.next, pageOverflow: st.pageOverflow, scrolls: st.max > 800 }, { prev: false, next: false, pageOverflow: 0, scrolls: true });
-    const peek = await phone.page.evaluate(() => { const r = document.querySelector('[data-trips-row]').getBoundingClientRect(); const c = document.querySelectorAll('[data-trips-row] > .card')[1].getBoundingClientRect(); return Math.round(r.right - c.left); });
-    assert.ok(peek >= 6, `the next card peeks in (${peek}px)`);
-    await phone.page.evaluate(() => document.querySelector('[data-trips-row]').scrollTo({ left: 99999, behavior: 'instant' }));
-    await phone.page.waitForFunction(() => { const r = document.querySelector('[data-trips-row]'); const c = document.querySelector('[data-trip-fixed]').getBoundingClientRect(); return Math.abs(c.left - r.getBoundingClientRect().left) <= 2; });
-    const tablet = await open({ viewport: { width: 1024, height: 768 } });
-    st = await rowState(tablet.page);
-    assert.ok(st.oneLine && st.widths.every((w) => w === Math.round((st.rowW - 50) / 3)) && st.pageOverflow === 0 && st.next);
+    await phone.page.evaluate(() => document.querySelector('[data-trips-row]').scrollTo({ left: 700, behavior: 'instant' }));
+    await phone.page.click('[data-trip="mallorca"] h3');
+    await phone.page.waitForSelector('dialog.trip-interest[open]');
+    const fit = await phone.page.$eval('dialog.trip-interest', (d) => { const r = d.getBoundingClientRect(); const b = d.querySelector('.ti-send').getBoundingClientRect(); return { inX: r.left >= 0 && r.right <= innerWidth, inY: r.top >= 0 && r.bottom <= innerHeight, buttonSeen: b.bottom <= innerHeight, font: getComputedStyle(d.querySelector('#ti-email')).fontSize, pageOverflow: document.documentElement.scrollWidth - innerWidth }; });
+    assert.deepEqual(fit, { inX: true, inY: true, buttonSeen: true, font: '16px', pageOverflow: 0 });
+    const down = await open({ down: true });
+    await down.page.click('[data-trip="mallorca"] .cardfoot a');
+    await down.page.waitForFunction(() => location.hash === '#/waitlist');
+    assert.equal(await down.page.$('dialog.trip-interest'), null);
   });
 
   test('Edit Mode in the row: the + tile sits after the last trip and before the private card; a new trip slides in without wrapping', async () => {
     const { page, db, errors } = await open({ as: 'admin' });
     await editOn(page);
     let st = await rowState(page);
-    assert.deepEqual(st.order, ['spanish-offseason', 'mallorca', 'charleston', '+', 'private']);
+    assert.deepEqual(st.order, ['spanish-offseason', 'private', 'mallorca', 'charleston', '+'], 'the + tile ends the row');
     assert.ok(st.oneLine && st.widths.every((w) => w === st.widths[0]));
     assert.equal(await page.$('[data-trip-fixed] .cms-tools'), null, 'the private card has no edit or delete');
+    // Edit Mode on: a click on a Coming Soon card does nothing (no dialog, no navigation); its tools still work
+    await page.click('[data-trip="mallorca"] h3');
+    await page.click('[data-trip="mallorca"] .cardfoot a');
+    await page.waitForTimeout(250);
+    assert.equal(await page.$('dialog'), null);
+    assert.equal(new URL(page.url()).hash, '');
+    await page.hover('[data-trip="mallorca"]');
+    await page.click('[data-trip="mallorca"] .cms-edit-btn');
+    await page.waitForSelector('dialog.cms-dialog[open]');
+    assert.equal(await page.$eval('.cms-preview .card', (c) => c.getAttribute('data-kind')), 'soon', 'the preview shows the Coming Soon look');
+    await page.$eval('.cms-form [name=whole_card_link]', (el) => { el.closest('details').open = true; });
+    await page.check('.cms-form [name=whole_card_link]');
+    assert.equal(await page.$eval('.cms-preview .card', (c) => c.getAttribute('data-kind')), 'live', 'ticking “whole card is the link” previews the live look');
+    await page.uncheck('.cms-form [name=whole_card_link]');
+    page.once('dialog', (dlg) => dlg.accept()); // “Discard your changes?”
+    await page.click('.cms-cancel');
+    await page.waitForSelector('dialog.cms-dialog', { state: 'detached' });
     await page.click('.trip-next');
     await page.waitForFunction(() => document.querySelector('[data-trips-row]').scrollLeft > 100);
     await page.click('.cms-add');
@@ -492,12 +639,12 @@ describe('trip cards from Supabase and homepage Edit Mode', { skip: playwright ?
     await page.waitForSelector('dialog.cms-dialog', { state: 'detached' });
     await page.waitForFunction(() => document.querySelectorAll('[data-trips-row] > .card[data-trip-id]').length === 4);
     st = await rowState(page);
-    assert.deepEqual(st.order.map((o) => o.replace(/^geneva-in-may-.*/, 'new')), ['spanish-offseason', 'mallorca', 'charleston', 'new', '+', 'private']);
+    assert.deepEqual(st.order.map((o) => o.replace(/^geneva-in-may-.*/, 'new')), ['spanish-offseason', 'private', 'mallorca', 'charleston', 'new', '+']);
     assert.ok(st.oneLine, 'still one line');
     await page.waitForFunction((id) => { const r = document.querySelector('[data-trips-row]').getBoundingClientRect(); const c = document.querySelector(`[data-trip-id="${id}"]`).getBoundingClientRect(); return c.left >= r.left - 2 && c.right <= r.right + 2; }, db.trips[3].id);
     await page.click('.cms-switch');
     await page.waitForSelector('.cms-add', { state: 'detached' });
-    assert.deepEqual((await rowState(page)).order.map((o) => o.replace(/^geneva-in-may-.*/, 'new')), ['spanish-offseason', 'mallorca', 'charleston', 'new', 'private']);
+    assert.deepEqual((await rowState(page)).order.map((o) => o.replace(/^geneva-in-may-.*/, 'new')), ['spanish-offseason', 'private', 'mallorca', 'charleston', 'new']);
     assert.deepEqual(errors, []);
   });
 });

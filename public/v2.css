@@ -135,19 +135,78 @@ html.cs-popup-open{overflow:hidden}
 @media(max-width:800px){.pg-actions .btn{min-width:0;flex:1}}
 /* Trip CMS (public/cms/trips.js): a first-time visitor's cards keep their space but stay unseen until the list is confirmed. */
 [data-trips-pending]{visibility:hidden}
-/* Homepage trip row (public/cms/trips.js row()): one line of cards that scrolls sideways. Each card is exactly as
-   wide as a column of the three-column grid ((row - 2 gaps) / 3); the row runs on into the page's right margin
-   (--trip-bleed) so the next card peeks in. The cards themselves, and their image crop, are not restyled. */
-.trip-row{position:relative;--trip-bleed:5vw}
-.grid.trip-scroller{display:flex;gap:25px;overflow-x:auto;overflow-y:hidden;margin-right:calc(-1*var(--trip-bleed));padding-right:var(--trip-bleed);scroll-snap-type:x mandatory;scroll-behavior:smooth;overscroll-behavior-x:contain;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+/* Homepage trip row (public/cms/trips.js row()): one line of cards that scrolls sideways across the full width of
+   the window. --vw is the visible page width (set by trips.js; 100vw until then) and --inset is how far the page's
+   content sits from the window's left edge, so the first card starts under the section heading and each card
+   keeps the width a column of the three-column grid had: (content - 2 gaps) / 3. The crop is not restyled. */
+.trip-row{--vw:var(--trip-vw,100vw);--inset:calc((var(--vw) - min(var(--vw),1400px))/2 + 5vw);position:relative;width:var(--vw);margin-left:calc(50% - var(--vw)/2)}
+.grid.trip-scroller{display:flex;gap:25px;overflow-x:auto;overflow-y:hidden;padding:10px var(--inset) 34px;margin:-10px 0 -34px;scroll-padding-inline:var(--inset);scroll-snap-type:x mandatory;scroll-behavior:smooth;overscroll-behavior-x:contain;scrollbar-width:none;-webkit-overflow-scrolling:touch}
 .grid.trip-scroller::-webkit-scrollbar{display:none}
 .grid.trip-scroller>*{flex:0 0 calc((100% - 50px)/3);min-width:0;box-sizing:border-box;scroll-snap-align:start}
-.grid.trip-scroller:focus-visible{outline:2px solid var(--green);outline-offset:4px}
-.trip-arrow{position:absolute;top:122px;z-index:4;width:44px;height:44px;margin-top:-22px;display:grid;place-items:center;padding:0;border-radius:50%;border:1px solid var(--line);background:#fffdf8;color:var(--ink);cursor:pointer;box-shadow:0 3px 14px #0000001f;transition:background .15s,transform .15s}
-.trip-arrow:hover{background:#fff;transform:scale(1.05)}
-.trip-arrow:focus-visible{outline:2px solid var(--green);outline-offset:2px}
-.trip-arrow[hidden]{display:none}
-.trip-prev{left:-22px}.trip-prev svg{transform:rotate(180deg)}
-.trip-next{right:-22px}
-@media(max-width:800px){.trip-row{--trip-bleed:6vw}.grid.trip-scroller{gap:14px}.grid.trip-scroller>*{flex-basis:100%}.trip-arrow{display:none}}
-@media(prefers-reduced-motion:reduce){.grid.trip-scroller{scroll-behavior:auto}.trip-arrow{transition:none}}
+.grid.trip-scroller:focus-visible{outline:2px solid var(--green);outline-offset:-2px}
+/* Edge fades, in the page's own colour: right while there is more to see, left only once the row has moved. */
+.trip-row::before,.trip-row::after{content:'';position:absolute;top:0;bottom:0;width:min(var(--inset),72px);z-index:2;pointer-events:none;opacity:0;transition:opacity .3s}
+.trip-row::before{left:0;background:linear-gradient(to right,var(--paper),#f8f6f000)}
+.trip-row::after{right:0;background:linear-gradient(to left,var(--paper),#f8f6f000)}
+.trip-row.can-prev::before,.trip-row.can-next::after{opacity:1}
+/* The arrows live in the section header, beside "Explore the collection". */
+.trip-head-actions{display:flex;align-items:center;gap:22px}
+.trip-arrows{display:flex;gap:8px}
+.trip-arrows[hidden]{display:none}
+.trip-arrows button{width:40px;height:40px;display:grid;place-items:center;padding:0;border-radius:50%;border:1px solid #cfccc0;background:transparent;color:var(--ink);cursor:pointer;transition:background .15s,border-color .15s,opacity .15s}
+.trip-arrows button:hover:not(:disabled){background:#fffdf8;border-color:var(--ink)}
+.trip-arrows button:disabled{opacity:.32;cursor:default}
+.trip-arrows button:focus-visible{outline:2px solid var(--green);outline-offset:2px}
+.trip-arrows .trip-prev svg{transform:rotate(180deg)}
+
+/* Card hierarchy (data-kind is written by courtsideTrips.card()). Live trips and the private-trip card are the
+   ones a visitor can act on: full colour, a dark badge, a lift on hover. Coming Soon cards are teasers: softer
+   photo, quiet badge, a slightly recessed surface, no zoom. Sizes, spacing and the image crop are untouched. */
+.card[data-kind]{transition:box-shadow .25s ease,transform .25s ease}
+.card[data-kind=live]{background:#fffdf8}
+.card[data-kind=live]:hover{box-shadow:0 14px 32px #302c2424;transform:translateY(-2px)}
+.card[data-kind=live] a:hover img{transform:scale(1.03)}
+.card[data-kind=live] .image-tag{background:#26382c;color:#fff;border-radius:999px;padding:6px 12px}
+.card[data-kind=soon]{background:#f2efe7;border-color:#e4e0d5;cursor:pointer}
+.card[data-kind=soon] img{filter:saturate(.55) brightness(.97);transform:none!important;transition:none}
+.card[data-kind=soon] .image-tag{background:#efebe2c7;color:#6d695e;border-radius:999px;padding:6px 12px;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+.card[data-kind=soon] h3{color:#48443b}
+.cms-preview .card[data-kind]{transform:none;box-shadow:none;cursor:default}
+
+/* "Keep me posted" dialog for a Coming Soon trip (courtsideTrips.openInterest). */
+dialog.trip-interest{width:min(820px,calc(100vw - 28px));max-height:calc(100dvh - 28px);padding:0;border:0;border-radius:6px;background:#fffdf8;color:var(--ink);box-shadow:0 30px 90px #00000047;overflow:hidden}
+dialog.trip-interest[open]{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr)}
+dialog.trip-interest::backdrop{background:#302c24a6}
+.ti-photo{min-height:440px;background:var(--pale)}
+.ti-photo img{width:100%;height:100%;object-fit:cover;object-position:center 35%;display:block}
+.ti-body{padding:46px 40px 36px;display:flex;flex-direction:column;justify-content:center;overflow:auto}
+.ti-body .eyebrow{margin-bottom:14px}
+.ti-body h2{font-family:'Playfair Display',Georgia,serif;font-weight:400;font-size:34px;line-height:1.12;letter-spacing:-.6px;margin:0 0 14px}
+.ti-line{font-size:14px;line-height:1.6;color:var(--muted);margin:0 0 6px}
+.ti-line strong{font-family:'Playfair Display',Georgia,serif;font-weight:400;font-size:22px;color:var(--ink)}
+.ti-form label{display:block;font-size:12px;font-weight:500;margin:16px 0 6px}
+.ti-form input[type=text],.ti-form input[type=email]{display:block;width:100%;font:inherit;font-size:16px;padding:12px 13px;border:1px solid var(--line);border-radius:3px;background:#fff;color:var(--ink)}
+.ti-form input:focus-visible,.ti-x:focus-visible,dialog.trip-interest .btn:focus-visible{outline:2px solid var(--green);outline-offset:2px}
+.ti-form [aria-invalid=true]{border-color:#a23b2a}
+.ti-hp{position:absolute!important;left:-9999px;width:1px;height:1px;opacity:0}
+.ti-error{min-height:18px;margin:10px 0 0;font-size:13px;color:#a23b2a}
+dialog.trip-interest .btn{display:block;width:100%;margin-top:8px;padding:14px 16px;font:500 14px 'DM Sans',Arial,sans-serif;border-radius:3px;cursor:pointer;text-align:center}
+dialog.trip-interest .btn[disabled]{opacity:.6;cursor:progress}
+.ti-note{margin:12px 0 0;font-size:11px;color:var(--muted)}
+.ti-note a{text-decoration:underline;text-underline-offset:3px}
+.ti-done .btn{margin-top:22px}
+.ti-done[hidden],.ti-ask[hidden]{display:none}
+.ti-x{position:absolute;top:10px;right:10px;z-index:2;width:36px;height:36px;border:0;border-radius:50%;background:#fffdf8d9;color:var(--ink);font-size:22px;line-height:1;cursor:pointer}
+.ti-x:hover{background:#fff}
+@media(max-width:800px){
+  .trip-row{--inset:6vw}
+  .grid.trip-scroller{gap:14px}
+  .grid.trip-scroller>*{flex-basis:100%}
+  .trip-arrows{display:none}
+  .trip-head-actions{display:block}
+  dialog.trip-interest[open]{grid-template-columns:1fr;overflow:auto}
+  .ti-photo{min-height:0;height:200px}
+  .ti-body{padding:26px 22px 24px;overflow:visible}
+  .ti-body h2{font-size:28px}
+}
+@media(prefers-reduced-motion:reduce){.grid.trip-scroller{scroll-behavior:auto}.card[data-kind],.trip-row::before,.trip-row::after{transition:none}.card[data-kind=live]:hover{transform:none}}
