@@ -86,6 +86,6 @@ body.cms-edit .card:hover .cms-tools,body.cms-edit .card:focus-within .cms-tools
   .cms-head{padding:14px 16px}
   .cms-foot{padding:12px 16px}
   .cms-sizes{display:none}
-  .cms-add{min-height:220px}
+  .cms-add{min-height:320px}
   .cms-bar{left:10px;bottom:10px}
 }

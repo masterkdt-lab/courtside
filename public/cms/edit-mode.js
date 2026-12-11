@@ -97,7 +97,8 @@
     add.type = 'button';
     add.className = 'cms-add';
     add.innerHTML = '<span class="cms-plus" aria-hidden="true">+</span><span>Add Trip</span>';
-    grid.appendChild(add);
+    grid.insertBefore(add, grid.querySelector('[data-trip-fixed]')); // after the last trip, before the permanent private-trip card
+    if (T.arrows) T.arrows();
     // Shown only while the cards on screen are the built-in copy; cleared as soon as the database's own arrive.
     var offline = cards.length > 0 && !isUuid(cards[0].getAttribute('data-trip-id'));
     var msg = bar ? bar.querySelector('.cms-bar-msg').textContent : '';
@@ -363,6 +364,7 @@
           return T.refresh().then(function () {
             busy = false;
             close(true);
+            reveal(id);
             say(notes.indexOf('internal') >= 0 ? 'Published, but the internal notes did not save.' : (isNew ? 'Published.' : 'Saved.'));
           });
         });
@@ -404,6 +406,12 @@
         form.elements.internal_notes.value = internal.internal_notes || '';
       });
     }
+  }
+
+  // Slide the row to a card that was just added or changed.
+  function reveal(id) {
+    var el = document.querySelector('[data-trips-row] .card[data-trip-id="' + String(id).replace(/[^0-9a-f-]/g, '') + '"]');
+    if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
   }
 
   // ── Delete ─────────────────────────────────────────────────────────────────────────────────────────────

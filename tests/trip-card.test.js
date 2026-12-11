@@ -68,3 +68,14 @@ test('with an empty config the CMS is off: built-in cards, shown at once, nothin
   assert.equal(fetched, 0);
   assert.ok(!window.courtsideTrips.grid().includes('data-trips-pending'));
 });
+
+test('row(): the homepage row is the same cards followed by the permanent private-trip card; grid() has no such card', () => {
+  const T = load();
+  const html = strip(T.row());
+  assert.ok(html.includes(`${BEFORE.spain}${BEFORE.mallorca}${BEFORE.charleston}<article class="card" data-trip-fixed><a href="/private-groups">`));
+  assert.match(html, /<img src="\/assets\/private-trip\.jpg" alt="[^"]+"><span class="tag image-tag">BESPOKE<\/span>/);
+  assert.match(html, /<div class="eyebrow">ANYWHERE YOU WANT<\/div><h3>Make your own private trip<\/h3><p class="muted">Have a group and a destination in mind\? Tell us where and when—we’ll handle the courts, the pro, and the stay\.<\/p>/);
+  assert.match(html, /<span>Start a trip ↗<\/span><\/div><\/div><\/a><\/article><\/div><button[^>]*trip-next/);
+  assert.ok(!T.grid().includes('private-trip'));
+  assert.ok(fs.existsSync(path.join(ROOT, 'public', 'assets', 'private-trip.jpg')));
+});

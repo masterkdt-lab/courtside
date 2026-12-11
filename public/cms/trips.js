@@ -7,6 +7,8 @@
 //                                     (.card-image height + img object-fit:cover + object-position center 35%).
 //   courtsideTrips.list()             the trips to show now, in order (never empty unless the database says so).
 //   courtsideTrips.grid()             '<div class="grid" data-trips>…cards…</div>' for a page template.
+//   courtsideTrips.row()              the homepage's single sideways-scrolling row: the same cards at the same width,
+//                                     then the permanent "Make your own private trip" card, with arrow buttons.
 //   courtsideTrips.hostCard(slug)     one card in Katie's page wrapper (empty when that trip is gone).
 //   courtsideTrips.refresh()          re-read from Supabase and repaint every grid on the page.
 //
@@ -77,6 +79,36 @@
   function find(slug) { for (var i = 0; i < trips.length; i++) if (trips[i].slug === slug) return trips[i]; return null; }
   function cards() { return trips.map(function (t) { return card(t); }).join(''); }
   function grid() { return '<div class="grid" data-trips' + (settled ? '' : ' data-trips-pending') + '>' + cards() + '</div>'; }
+  // The last card of the homepage row, for every visitor, always. Not a trip and not in the database: it is the
+  // door to /private-groups. Written by card() like every other card, so it has the same shape and the same crop.
+  var PRIVATE_TRIP = { slug: 'private-trip', title: 'Make your own private trip', location: 'ANYWHERE YOU WANT', description: 'Have a group and a destination in mind? Tell us where and when—we’ll handle the courts, the pro, and the stay.', badge: 'BESPOKE', footer_note: 'Private groups', cta_label: 'Start a trip ↗', inquiry_url: '/private-groups', whole_card_link: true, image_url: '/assets/private-trip.jpg', image_alt: 'Friends sharing a long outdoor dinner table at dusk' };
+  function privateCard() { return card(PRIVATE_TRIP).replace('<article class="card"', '<article class="card" data-trip-fixed'); }
+  var CHEVRON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>';
+  function row() {
+    return '<div class="trip-row"><button type="button" class="trip-arrow trip-prev" data-trip-arrow="-1" aria-label="Previous trips" hidden>' + CHEVRON + '</button>' +
+      '<div class="grid trip-scroller" data-trips data-trips-row role="region" aria-label="Trips" tabindex="0"' + (settled ? '' : ' data-trips-pending') + '>' + cards() + privateCard() + '</div>' +
+      '<button type="button" class="trip-arrow trip-next" data-trip-arrow="1" aria-label="More trips" hidden>' + CHEVRON + '</button></div>';
+  }
+  // Arrows show only when the row has more than fits, and only in a direction there is somewhere to go.
+  function arrows() {
+    var rows = document.querySelectorAll('[data-trips-row]');
+    for (var i = 0; i < rows.length; i++) {
+      var el = rows[i];
+      var wrap = el.parentNode;
+      var max = el.scrollWidth - el.clientWidth;
+      var prev = wrap.querySelector('.trip-prev');
+      var next = wrap.querySelector('.trip-next');
+      if (prev) prev.hidden = !(max > 4 && el.scrollLeft > 4);
+      if (next) next.hidden = !(max > 4 && el.scrollLeft < max - 4);
+    }
+  }
+  function step(el, dir) {
+    var first = el.querySelector('.card, .cms-add');
+    var gap = parseFloat(window.getComputedStyle(el).columnGap) || 25;
+    var by = first ? first.getBoundingClientRect().width + gap : el.clientWidth;
+    el.scrollBy({ left: dir * by, behavior: 'smooth' });
+  }
+
   function hostCard(slug) {
     var t = find(slug);
     return '<div data-trip-host="' + esc(slug) + '"' + (settled ? '' : ' data-trips-pending') + ' style="max-width:390px;margin-top:30px">' + (t ? card(t) : '') + '</div>';
@@ -87,10 +119,13 @@
     var i;
     var grids = document.querySelectorAll('[data-trips]');
     for (i = 0; i < grids.length; i++) {
-      grids[i].innerHTML = cards();
+      var isRow = grids[i].hasAttribute('data-trips-row');
+      var left = grids[i].scrollLeft; // a repaint must not throw the row back to its start
+      grids[i].innerHTML = cards() + (isRow ? privateCard() : '');
+      if (isRow && left && grids[i].scrollTo) grids[i].scrollTo({ left: left, behavior: 'instant' });
       grids[i].removeAttribute('data-trips-pending');
       var section = grids[i].closest('[data-trips-section]');
-      if (section) section.hidden = trips.length === 0 && !document.body.classList.contains('cms-edit');
+      if (section) section.hidden = !isRow && trips.length === 0; // the homepage row always has the private-trip card
     }
     var hosts = document.querySelectorAll('[data-trip-host]');
     for (i = 0; i < hosts.length; i++) {
@@ -101,6 +136,7 @@
       if (hs) hs.hidden = !t;
     }
     document.dispatchEvent(new CustomEvent('courtside:trips', { detail: { trips: list() } }));
+    arrows();
   }
   function settle() { if (!settled) { settled = true; paint(); } }
   function set(next) {
@@ -128,7 +164,21 @@
     }).catch(function () { settle(); return list(); }).then(function (out) { clearTimeout(timer); return out; });
   }
 
-  window.courtsideTrips = { on: ON, card: card, list: list, find: find, grid: grid, hostCard: hostCard, refresh: refresh, paint: paint, FALLBACK: FALLBACK, COLUMNS: COLUMNS, safeLink: safeLink };
+  window.courtsideTrips = { on: ON, card: card, list: list, find: find, grid: grid, row: row, arrows: arrows, hostCard: hostCard, refresh: refresh, paint: paint, FALLBACK: FALLBACK, COLUMNS: COLUMNS, safeLink: safeLink };
+
+  // The row's arrows (the page around it is rebuilt on every view, so these listen on the document).
+  if (document.addEventListener) {
+    document.addEventListener('click', function (e) {
+      var b = e.target && e.target.closest ? e.target.closest('[data-trip-arrow]') : null;
+      if (!b) return;
+      var el = b.parentNode.querySelector('[data-trips-row]');
+      if (el) step(el, Number(b.getAttribute('data-trip-arrow')));
+    });
+    document.addEventListener('scroll', function (e) { if (e.target && e.target.hasAttribute && e.target.hasAttribute('data-trips-row')) arrows(); }, true);
+    document.addEventListener('courtside:view', arrows);
+    window.addEventListener('resize', arrows);
+    window.addEventListener('load', arrows);
+  }
 
   if (ON) {
     setTimeout(settle, FIRST_PAINT_WAIT_MS);

@@ -103,8 +103,8 @@ async function open({ as = null, down = false, viewport = { width: 1440, height:
   return { page, db, errors, context };
 }
 const strip = (html) => html.replace(/ data-trip(-id)?="[^"]*"/g, '');
-const cardsHtml = (page) => page.$$eval('[data-trips-section] [data-trips] > .card', (els) => els.map((e) => { const c = e.cloneNode(true); c.querySelectorAll('.cms-tools').forEach((t) => t.remove()); return c.outerHTML; }));
-const titles = (page) => page.$$eval('[data-trips-section] [data-trips] > .card h3', (els) => els.map((e) => e.textContent));
+const cardsHtml = (page) => page.$$eval('[data-trips-section] [data-trips] > .card:not([data-trip-fixed])', (els) => els.map((e) => { const c = e.cloneNode(true); c.querySelectorAll('.cms-tools').forEach((t) => t.remove()); return c.outerHTML; }));
+const titles = (page) => page.$$eval('[data-trips-section] [data-trips] > .card:not([data-trip-fixed]) h3', (els) => els.map((e) => e.textContent));
 const editOn = async (page) => { await page.waitForSelector('.cms-bar'); await page.click('.cms-switch'); await page.waitForSelector('.cms-add'); };
 // Type into a field that may sit inside a collapsed group (as someone who opened the group would).
 const setField = async (page, name, value) => { await page.$eval(`.cms-form [name=${name}]`, (el) => { const d = el.closest('details'); if (d) d.open = true; }); await page.fill(`.cms-form [name=${name}]`, value); };
@@ -126,8 +126,8 @@ describe('trip cards from Supabase and homepage Edit Mode', { skip: playwright ?
   test('a visitor: the same three cards, pixel rules unchanged, one plain request to Supabase, no library, no controls', async () => {
     const { page, db, errors } = await open();
     assert.deepEqual((await cardsHtml(page)).map(strip), [BEFORE.spain, BEFORE.mallorca, BEFORE.charleston]);
-    const css = await page.$eval('[data-trips] .card-image', (el) => { const i = getComputedStyle(el.querySelector('img')); const c = getComputedStyle(el); const card = getComputedStyle(el.closest('.card')); return { h: c.height, overflow: c.overflow, fit: i.objectFit, pos: i.objectPosition, radius: card.borderRadius, cols: getComputedStyle(el.closest('.grid')).gridTemplateColumns.split(' ').length }; });
-    assert.deepEqual(css, { h: '245px', overflow: 'hidden', fit: 'cover', pos: '50% 35%', radius: '4px', cols: 3 });
+    const css = await page.$eval('[data-trips] .card-image', (el) => { const i = getComputedStyle(el.querySelector('img')); const c = getComputedStyle(el); const card = getComputedStyle(el.closest('.card')); return { h: c.height, overflow: c.overflow, fit: i.objectFit, pos: i.objectPosition, radius: card.borderRadius }; });
+    assert.deepEqual(css, { h: '245px', overflow: 'hidden', fit: 'cover', pos: '50% 35%', radius: '4px' });
     assert.deepEqual(db.calls.map((c) => `${c.method} ${c.path}`), ['GET /rest/v1/trips']);
     assert.equal(db.calls[0].apikey, 'anon-key-for-tests-0123456789');
     assert.match(db.calls[0].query, /status=eq\.published/);
@@ -139,8 +139,9 @@ describe('trip cards from Supabase and homepage Edit Mode', { skip: playwright ?
 
   test('a visitor at 390px: one column and the 260px crop, as before', async () => {
     const { page } = await open({ viewport: { width: 390, height: 844 } });
-    const css = await page.$eval('[data-trips] .card-image', (el) => ({ h: getComputedStyle(el).height, cols: getComputedStyle(el.closest('.grid')).gridTemplateColumns.split(' ').length }));
-    assert.deepEqual(css, { h: '260px', cols: 1 });
+    const css = await page.$eval('[data-trips] .card-image', (el) => ({ h: getComputedStyle(el).height, w: Math.round(el.getBoundingClientRect().width), row: Math.round(el.closest('.trip-row').getBoundingClientRect().width) }));
+    assert.equal(css.h, '260px');
+    assert.ok(Math.abs(css.w - css.row) <= 2, 'one card fills the row, as the single column did');
   });
 
   test('what Supabase holds is what every page shows: home, /trips and Katie’s page', async () => {
@@ -149,7 +150,7 @@ describe('trip cards from Supabase and homepage Edit Mode', { skip: playwright ?
       db.trips[0].title = 'Spain, renamed';
       db.trips = db.trips.filter((t) => t.slug !== 'charleston');
       await page.evaluate(() => window.courtsideTrips.refresh());
-      const seen = await page.$$eval('.card h3', (els) => els.map((e) => e.textContent));
+      const seen = await page.$$eval('.card:not([data-trip-fixed]) h3', (els) => els.map((e) => e.textContent));
       assert.deepEqual(seen, at === '/hosts/katie' ? ['Spain, renamed'] : ['Spain, renamed', 'A little more Mallorca'], at);
       assert.equal(await page.$('.cms-bar'), null, at);
     }
@@ -255,7 +256,7 @@ describe('trip cards from Supabase and homepage Edit Mode', { skip: playwright ?
     await setField(page, 'internal_notes', 'Net 18%');
     await page.click('.cms-save');
     await page.waitForSelector('dialog.cms-dialog', { state: 'detached' });
-    await page.waitForFunction(() => document.querySelectorAll('[data-trips] > .card').length === 4);
+    await page.waitForFunction(() => document.querySelectorAll('[data-trips] > .card[data-trip-id]').length === 4);
     assert.equal(await page.textContent('.cms-bar-msg'), 'Published.');
     // What was sent
     const upload = db.calls.find((c) => c.method === 'POST' && c.path.startsWith('/storage/v1/object/trip-images/'));
@@ -274,7 +275,7 @@ describe('trip cards from Supabase and homepage Edit Mode', { skip: playwright ?
     const published = strip((await cardsHtml(page))[3]);
     const previewed = strip(pv.html).replace(/src="blob:[^"]*"/, `src="${row.image_url}"`).replace('alt=""', 'alt="Geneva in May"');
     assert.equal(published, previewed);
-    assert.equal(await page.$eval('[data-trips] > .card:nth-of-type(4) img', (i) => i.complete && i.naturalWidth), 1440);
+    assert.equal(await page.$eval('[data-trips] > .card[data-trip-id]:nth-of-type(4) img', (i) => i.complete && i.naturalWidth), 1440);
     assert.deepEqual(errors, []);
   });
 
@@ -391,5 +392,112 @@ describe('trip cards from Supabase and homepage Edit Mode', { skip: playwright ?
     assert.equal(await page.evaluate(() => document.body.classList.contains('cms-edit')), false);
     assert.ok(db.calls.some((c) => c.path === '/auth/v1/logout'));
     assert.deepEqual((await cardsHtml(page)).map(strip), [BEFORE.spain, BEFORE.mallorca, BEFORE.charleston]);
+  });
+  // ── The homepage row (one line that scrolls sideways) and the permanent private-trip card ────────────────
+  const rowState = (page) => page.evaluate(() => {
+    const r = document.querySelector('[data-trips-row]');
+    const kids = [...r.children];
+    const tops = kids.map((k) => Math.round(k.getBoundingClientRect().top));
+    return { n: kids.length, widths: kids.map((k) => Math.round(k.getBoundingClientRect().width)), oneLine: tops.every((t) => t === tops[0]), rowW: r.parentNode.getBoundingClientRect().width, left: Math.round(r.scrollLeft), max: r.scrollWidth - r.clientWidth, prev: !document.querySelector('.trip-prev').hidden && getComputedStyle(document.querySelector('.trip-prev')).display !== 'none', next: !document.querySelector('.trip-next').hidden && getComputedStyle(document.querySelector('.trip-next')).display !== 'none', pageOverflow: document.documentElement.scrollWidth - innerWidth, order: kids.map((k) => k.matches('.cms-add') ? '+' : k.hasAttribute('data-trip-fixed') ? 'private' : k.getAttribute('data-trip')), snap: getComputedStyle(r).scrollSnapType, overflowX: getComputedStyle(r).overflowX };
+  });
+
+  test('homepage row: one line, cards exactly a grid column wide, the private-trip card last, a peek of the next card, arrows only when needed', async () => {
+    const { page, db, errors } = await open();
+    const grid = await open({ at: '/trips' });
+    const gridCard = await grid.page.$eval('[data-trips] > .card', (c) => ({ w: Math.round(c.getBoundingClientRect().width), display: getComputedStyle(c.parentNode).display, cols: getComputedStyle(c.parentNode).gridTemplateColumns.split(' ').length, fixed: document.querySelectorAll('[data-trip-fixed]').length, arrows: document.querySelectorAll('.trip-arrow').length }));
+    assert.deepEqual({ ...gridCard, w: 0 }, { w: 0, display: 'grid', cols: 3, fixed: 0, arrows: 0 }, '/trips stays a three-column grid with no private card and no arrows');
+    let st = await rowState(page);
+    assert.deepEqual(st.order, ['spanish-offseason', 'mallorca', 'charleston', 'private']);
+    assert.ok(st.oneLine, 'nothing wraps');
+    // The homepage's three-column grid gave each card (row width - two 25px gaps) / 3. The row keeps that width.
+    const col = Math.round((st.rowW - 50) / 3);
+    assert.equal(col, 402, 'the column width the homepage grid had at 1440px');
+    assert.ok(st.widths.every((w) => w === col), `each card is a grid column wide (${st.widths} vs ${col})`);
+    assert.equal(st.overflowX, 'auto');
+    assert.match(st.snap, /^x /);
+    assert.equal(st.pageOverflow, 0, 'the page itself never scrolls sideways');
+    assert.deepEqual({ prev: st.prev, next: st.next }, { prev: false, next: true }, 'four cards: only the forward arrow');
+    const peek = await page.evaluate(() => { const r = document.querySelector('[data-trips-row]').getBoundingClientRect(); const c = document.querySelector('[data-trip-fixed]').getBoundingClientRect(); return Math.round(r.right - c.left); });
+    assert.ok(peek >= 20 && peek <= 120, `a subtle peek of the fourth card (${peek}px)`);
+    // the private card: the same card, the same crop, a link to /private-groups
+    const priv = await page.$eval('[data-trip-fixed]', (c) => { const i = c.querySelector('img'); const s = getComputedStyle(i); return { href: c.querySelector('a').getAttribute('href'), whole: c.firstElementChild.tagName, badge: c.querySelector('.image-tag').textContent, eyebrow: c.querySelector('.eyebrow').textContent, title: c.querySelector('h3').textContent, text: c.querySelector('p').textContent, foot: [...c.querySelectorAll('.cardfoot span')].map((x) => x.textContent), src: i.getAttribute('src'), h: getComputedStyle(c.querySelector('.card-image')).height, fit: s.objectFit, pos: s.objectPosition, loaded: i.naturalWidth, id: c.getAttribute('data-trip-id') }; });
+    assert.deepEqual(priv, { href: '/private-groups', whole: 'A', badge: 'BESPOKE', eyebrow: 'ANYWHERE YOU WANT', title: 'Make your own private trip', text: 'Have a group and a destination in mind? Tell us where and when—we’ll handle the courts, the pro, and the stay.', foot: ['Private groups', 'Start a trip ↗'], src: '/assets/private-trip.jpg', h: '245px', fit: 'cover', pos: '50% 35%', loaded: 1080, id: null });
+    // arrows move one card at a time and disappear at the ends
+    await page.click('.trip-next');
+    await page.waitForFunction(() => { const r = document.querySelector('[data-trips-row]'); return r.scrollLeft >= r.scrollWidth - r.clientWidth - 2; });
+    st = await rowState(page);
+    assert.deepEqual({ prev: st.prev, next: st.next }, { prev: true, next: false });
+    await page.click('.trip-prev');
+    await page.waitForFunction(() => document.querySelector('[data-trips-row]').scrollLeft <= 2);
+    // seven trips: still one line, and one click moves exactly one card + gap
+    for (let i = 0; i < 4; i++) db.trips.push({ ...seedRows()[1], id: `55555555-5555-4555-8555-00000000000${i}`, slug: `extra-${i}`, title: `Extra ${i}`, display_order: 100 + i });
+    await page.evaluate(() => window.courtsideTrips.refresh());
+    st = await rowState(page);
+    assert.equal(st.n, 8);
+    assert.ok(st.oneLine && st.widths.every((w) => w === col));
+    assert.equal(st.order.at(-1), 'private');
+    await page.click('.trip-next');
+    await page.waitForFunction((w) => Math.abs(document.querySelector('[data-trips-row]').scrollLeft - (w + 25)) <= 2, col);
+    // a repaint (new data arriving) leaves the row where the visitor scrolled it
+    const before = await page.$eval('[data-trips-row]', (r) => r.scrollLeft);
+    db.trips[0].title = 'Spain again';
+    await page.evaluate(() => window.courtsideTrips.refresh());
+    assert.equal(await page.$eval('[data-trips-row]', (r) => r.scrollLeft), before);
+    // two trips + the private card fit: no arrows at all
+    db.trips = db.trips.slice(0, 2);
+    await page.evaluate(() => window.courtsideTrips.refresh());
+    st = await rowState(page);
+    assert.deepEqual({ n: st.n, prev: st.prev, next: st.next, max: st.max <= 4 }, { n: 3, prev: false, next: false, max: true });
+    // no trips at all: the private card still stands
+    db.trips = [];
+    await page.evaluate(() => window.courtsideTrips.refresh());
+    assert.deepEqual((await rowState(page)).order, ['private']);
+    assert.equal(await page.isVisible('[data-trips-section] h2'), true);
+    // the private card opens the private-groups page
+    await page.click('[data-trip-fixed] a');
+    await page.waitForFunction(() => location.pathname === '/private-groups');
+    assert.deepEqual(errors, []);
+  });
+
+  test('homepage row on a phone and a tablet: swipeable, one card (or three) wide, no arrows on the phone, no sideways page scroll', async () => {
+    const phone = await open({ viewport: { width: 390, height: 844 } });
+    let st = await rowState(phone.page);
+    assert.ok(st.oneLine && st.n === 4);
+    assert.ok(st.widths.every((w) => Math.abs(w - st.rowW) <= 1), 'each card fills the row');
+    assert.deepEqual({ prev: st.prev, next: st.next, pageOverflow: st.pageOverflow, scrolls: st.max > 800 }, { prev: false, next: false, pageOverflow: 0, scrolls: true });
+    const peek = await phone.page.evaluate(() => { const r = document.querySelector('[data-trips-row]').getBoundingClientRect(); const c = document.querySelectorAll('[data-trips-row] > .card')[1].getBoundingClientRect(); return Math.round(r.right - c.left); });
+    assert.ok(peek >= 6, `the next card peeks in (${peek}px)`);
+    await phone.page.evaluate(() => document.querySelector('[data-trips-row]').scrollTo({ left: 99999, behavior: 'instant' }));
+    await phone.page.waitForFunction(() => { const r = document.querySelector('[data-trips-row]'); const c = document.querySelector('[data-trip-fixed]').getBoundingClientRect(); return Math.abs(c.left - r.getBoundingClientRect().left) <= 2; });
+    const tablet = await open({ viewport: { width: 1024, height: 768 } });
+    st = await rowState(tablet.page);
+    assert.ok(st.oneLine && st.widths.every((w) => w === Math.round((st.rowW - 50) / 3)) && st.pageOverflow === 0 && st.next);
+  });
+
+  test('Edit Mode in the row: the + tile sits after the last trip and before the private card; a new trip slides in without wrapping', async () => {
+    const { page, db, errors } = await open({ as: 'admin' });
+    await editOn(page);
+    let st = await rowState(page);
+    assert.deepEqual(st.order, ['spanish-offseason', 'mallorca', 'charleston', '+', 'private']);
+    assert.ok(st.oneLine && st.widths.every((w) => w === st.widths[0]));
+    assert.equal(await page.$('[data-trip-fixed] .cms-tools'), null, 'the private card has no edit or delete');
+    await page.click('.trip-next');
+    await page.waitForFunction(() => document.querySelector('[data-trips-row]').scrollLeft > 100);
+    await page.click('.cms-add');
+    await page.setInputFiles('#cms-file', { name: 'g.jpg', mimeType: 'image/jpeg', buffer: PHOTO });
+    await page.waitForFunction(() => /^Ready/.test(document.querySelector('.cms-file-note').textContent));
+    await page.fill('.cms-form [name=title]', 'Geneva in May');
+    assert.equal(Math.round(await page.$eval('.cms-preview .card', (c) => c.getBoundingClientRect().width)), st.widths[0], 'the preview is a row card wide');
+    await page.click('.cms-save');
+    await page.waitForSelector('dialog.cms-dialog', { state: 'detached' });
+    await page.waitForFunction(() => document.querySelectorAll('[data-trips-row] > .card[data-trip-id]').length === 4);
+    st = await rowState(page);
+    assert.deepEqual(st.order.map((o) => o.replace(/^geneva-in-may-.*/, 'new')), ['spanish-offseason', 'mallorca', 'charleston', 'new', '+', 'private']);
+    assert.ok(st.oneLine, 'still one line');
+    await page.waitForFunction((id) => { const r = document.querySelector('[data-trips-row]').getBoundingClientRect(); const c = document.querySelector(`[data-trip-id="${id}"]`).getBoundingClientRect(); return c.left >= r.left - 2 && c.right <= r.right + 2; }, db.trips[3].id);
+    await page.click('.cms-switch');
+    await page.waitForSelector('.cms-add', { state: 'detached' });
+    assert.deepEqual((await rowState(page)).order.map((o) => o.replace(/^geneva-in-may-.*/, 'new')), ['spanish-offseason', 'mallorca', 'charleston', 'new', 'private']);
+    assert.deepEqual(errors, []);
   });
 });

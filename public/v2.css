@@ -135,3 +135,19 @@ html.cs-popup-open{overflow:hidden}
 @media(max-width:800px){.pg-actions .btn{min-width:0;flex:1}}
 /* Trip CMS (public/cms/trips.js): a first-time visitor's cards keep their space but stay unseen until the list is confirmed. */
 [data-trips-pending]{visibility:hidden}
+/* Homepage trip row (public/cms/trips.js row()): one line of cards that scrolls sideways. Each card is exactly as
+   wide as a column of the three-column grid ((row - 2 gaps) / 3); the row runs on into the page's right margin
+   (--trip-bleed) so the next card peeks in. The cards themselves, and their image crop, are not restyled. */
+.trip-row{position:relative;--trip-bleed:5vw}
+.grid.trip-scroller{display:flex;gap:25px;overflow-x:auto;overflow-y:hidden;margin-right:calc(-1*var(--trip-bleed));padding-right:var(--trip-bleed);scroll-snap-type:x mandatory;scroll-behavior:smooth;overscroll-behavior-x:contain;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.grid.trip-scroller::-webkit-scrollbar{display:none}
+.grid.trip-scroller>*{flex:0 0 calc((100% - 50px)/3);min-width:0;box-sizing:border-box;scroll-snap-align:start}
+.grid.trip-scroller:focus-visible{outline:2px solid var(--green);outline-offset:4px}
+.trip-arrow{position:absolute;top:122px;z-index:4;width:44px;height:44px;margin-top:-22px;display:grid;place-items:center;padding:0;border-radius:50%;border:1px solid var(--line);background:#fffdf8;color:var(--ink);cursor:pointer;box-shadow:0 3px 14px #0000001f;transition:background .15s,transform .15s}
+.trip-arrow:hover{background:#fff;transform:scale(1.05)}
+.trip-arrow:focus-visible{outline:2px solid var(--green);outline-offset:2px}
+.trip-arrow[hidden]{display:none}
+.trip-prev{left:-22px}.trip-prev svg{transform:rotate(180deg)}
+.trip-next{right:-22px}
+@media(max-width:800px){.trip-row{--trip-bleed:6vw}.grid.trip-scroller{gap:14px}.grid.trip-scroller>*{flex-basis:100%}.trip-arrow{display:none}}
+@media(prefers-reduced-motion:reduce){.grid.trip-scroller{scroll-behavior:auto}.trip-arrow{transition:none}}

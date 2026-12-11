@@ -185,3 +185,9 @@ Two separate things exist.
 - The browser now contacts `supabase.co` on pages with trip cards. The privacy page's list of services does not mention it yet.
 - Not driven by the CMS: the waitlist dropdown, the `<noscript>`/search-engine summaries, the Spain trip page.
 - No drag-to-reorder and no drafts screen in V1 (`display_order` and `status` exist).
+
+## 12. Homepage row and the private-trip card (KC, 2026-12-10)
+
+- The homepage (and `/spain`) show the trips in **one row that scrolls sideways** (`courtsideTrips.row()`; CSS in `public/v2.css`): flex, scroll-snap, each card `(row − 2 gaps) / 3` wide, which is the width the three-column grid gave it; one card wide at ≤800px. The row runs into the page's right margin so the next card peeks in. Round arrow buttons appear only when there is more to scroll in that direction (not on phones, where it is swiped). `/trips` and Katie's page are unchanged.
+- A permanent **"Make your own private trip"** card ends the row for every visitor. It is not in Supabase: it is defined in `public/cms/trips.js` and written by the same `card()`; image `public/assets/private-trip.jpg` (1080px wide, from the photo KC supplied); the whole card links to `/private-groups`. It has no edit or delete controls.
+- Edit Mode puts the `+ Add Trip` tile after the last database trip and before the private card; a saved trip is scrolled into view.
