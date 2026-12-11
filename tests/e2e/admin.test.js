@@ -56,6 +56,7 @@ async function open({ configured = true, hash = '' } = {}) {
     if (url.pathname === '/auth/v1/user' && req.method() === 'PUT') { state.password[state.email || 'kasey@example.test'] = body.password; return json(200, sessionFor(state.email || 'kasey@example.test').user); }
     if (url.pathname === '/auth/v1/recover') return json(200, {});
     if (url.pathname === '/auth/v1/logout') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*' } });
+    if (['/rest/v1/trips', '/rest/v1/trip_interest', '/rest/v1/private_inquiries'].includes(url.pathname)) return json(200, []);
     if (url.pathname === '/rest/v1/profiles') {
       const id = (url.searchParams.get('id') || '').replace('eq.', '');
       const [email, u] = Object.entries(USERS).find(([, v]) => v.id === id) || [];
@@ -129,18 +130,17 @@ describe('/admin (trip CMS sign-in)', { skip: playwright ? false : 'playwright i
     const { page, calls, errors } = await open();
     await page.waitForSelector('#view-signin:not([hidden])');
     await signIn(page, 'kasey@example.test', 'correct horse battery');
-    await page.waitForSelector('#view-in:not([hidden])');
-    assert.equal(await page.textContent('#in-email'), 'kasey@example.test');
-    assert.equal(await page.textContent('#in-role'), 'admin');
-    assert.equal(await page.isVisible('#in-home'), true);
+    await page.waitForSelector('#cc:not([hidden]) .cc-top');
+    assert.equal(await page.textContent('.cc-who'), 'kasey@example.test');
+    assert.equal(await page.isVisible('#main'), false, 'an admin lands in the Command Center');
     assert.equal(await page.inputValue('#si-password'), '', 'the password field is cleared');
     const token = calls.find((c) => c.path === '/auth/v1/token');
     assert.equal(token.apikey, 'anon-key-for-tests-0123456789', 'only the anon key is ever sent');
     assert.ok(await page.evaluate(() => !!localStorage.getItem('courtside-auth')));
     assert.equal(await page.evaluate(() => window.courtsideAuth.hasStoredSession()), true);
     await page.reload();
-    await page.waitForSelector('#view-in:not([hidden])');
-    await page.click('#signout');
+    await page.waitForSelector('#cc:not([hidden]) .cc-top');
+    await page.click('[data-signout]');
     await page.waitForSelector('#view-signin:not([hidden])');
     assert.equal(await page.evaluate(() => localStorage.getItem('courtside-auth')), null);
     assert.ok(calls.some((c) => c.path === '/auth/v1/logout'));
@@ -188,9 +188,8 @@ describe('/admin (trip CMS sign-in)', { skip: playwright ? false : 'playwright i
     assert.ok(!calls.some((c) => c.method === 'PUT'), 'nothing is sent until both checks pass');
     await page.fill('#np-confirm', 'a much longer password');
     await page.click('#form-password button[type=submit]');
-    await page.waitForSelector('#view-in:not([hidden])');
+    await page.waitForSelector('#cc:not([hidden]) .cc-top');
     assert.equal(calls.find((c) => c.method === 'PUT' && c.path === '/auth/v1/user').body.password, 'a much longer password');
-    assert.equal(await page.inputValue('#np-password'), '');
     assert.deepEqual(errors, []);
   });
 

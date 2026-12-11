@@ -255,3 +255,5 @@ dialog.pm::backdrop{background:#302c24a6}
 @media(prefers-reduced-motion:reduce){.pm-step{animation:none}.pm-progress span{transition:none}}
 /* Studio-built trip pages: the facts' second line is a span here (it is plain text on the Spain page). */
 [data-trip-page] .facts span{display:block}
+/* …and an itinerary row's description is a span too: it reads as the row's own text, not as the small rust day label. */
+[data-trip-page] .day .tp-daytext{font-size:inherit;letter-spacing:normal;color:inherit}

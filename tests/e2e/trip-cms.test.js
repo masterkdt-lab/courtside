@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { ROOT, startServer, useTempMock } from './helpers.js';
+import { _setFetch } from '../../api/studio.js';
 
 let playwright = null;
 let sharp = null;
@@ -44,7 +45,7 @@ const contexts = new Set();
 async function open({ as = null, down = false, viewport = { width: 1440, height: 900 }, at = '/', denyWrites = false } = {}) {
   const context = await browser.newContext({ baseURL: srv.base, viewport });
   contexts.add(context);
-  const db = { trips: seedRows(), internal: new Map(), files: new Map(), interest: [], interestDown: false, calls: [], scripts: [], denyWrites };
+  const db = { trips: seedRows(), internal: new Map(), files: new Map(), interest: [], interestDown: false, calls: [], scripts: [], denyWrites, media: [{ id: 'm1', url: '/assets/coast.jpg', path: null, alt: 'The coast', tags: ['Coast'] }, { id: 'm2', url: '/assets/court.jpg', path: null, alt: 'A clay court', tags: ['Tennis'] }] };
   const adminToken = sessionFor('admin').access_token;
   await context.route('**/cms/supabase-config.js', (route) => route.fulfill({ status: 200, contentType: 'text/javascript', body: CONFIG }));
   await context.route('**/cms/*.js', (route) => { db.scripts.push(new URL(route.request().url()).pathname); return route.fallback(); });
@@ -70,9 +71,14 @@ async function open({ as = null, down = false, viewport = { width: 1440, height:
     if (p === '/rest/v1/trips') {
       if (req.method() === 'GET') return json(200, db.trips.filter((t) => t.status === 'published').sort((a, b) => a.display_order - b.display_order));
       if (!isAdmin) return rls();
-      if (req.method() === 'POST') { const row = { id: `44444444-4444-4444-8444-${String(db.trips.length).padStart(12, '0')}`, ...body }; db.trips.push(row); return json(201, single ? { id: row.id } : [{ id: row.id }]); }
+      // What the database's stage trigger does to a template trip (supabase/migrations trips_stage_sync).
+      const sync = (r) => { if ((r.page_kind || 'template') !== 'template') return r; const live = r.stage === 'live'; return Object.assign(r, { whole_card_link: live, badge: live ? 'NOW BOOKING' : 'COMING SOON', footer_note: r.dates_text || (live ? 'Dates on request' : 'Register your interest'), cta_label: live ? 'Explore the trip ↗' : 'Keep me posted ↗', inquiry_url: live ? `/trips/${r.slug}` : '#/waitlist' }); };
+      if (req.method() === 'POST') {
+        if (db.trips.some((t) => t.slug === body.slug)) return json(409, { code: '23505', message: 'duplicate key value violates unique constraint "trips_slug_key"' });
+        const row = sync({ id: `44444444-4444-4444-8444-${String(db.trips.length).padStart(12, '0')}`, page_kind: 'template', ...body }); db.trips.push(row); return json(201, single ? { id: row.id, slug: row.slug } : [{ id: row.id, slug: row.slug }]);
+      }
       const row = db.trips.find((t) => t.id === eq('id'));
-      if (req.method() === 'PATCH') { if (!row) return json(406, { code: 'PGRST116', message: 'no rows' }); Object.assign(row, body); return json(200, single ? { id: row.id } : [{ id: row.id }]); }
+      if (req.method() === 'PATCH') { if (!row) return json(406, { code: 'PGRST116', message: 'no rows' }); sync(Object.assign(row, body)); return json(200, single ? { id: row.id, slug: row.slug } : [{ id: row.id, slug: row.slug }]); }
       if (req.method() === 'DELETE') { db.trips = db.trips.filter((t) => t !== row); return json(200, row ? [{ id: row.id }] : []); }
     }
     if (p === '/rest/v1/trip_internal') {
@@ -91,13 +97,20 @@ async function open({ as = null, down = false, viewport = { width: 1440, height:
         return route.fulfill({ status: 201, headers: cors });
       }
     }
-    if (p.startsWith('/storage/v1/object/public/trip-images/')) {
-      const f = db.files.get(p.split('/').pop());
+    if (p === '/rest/v1/media') {
+      if (req.method() === 'GET') return json(200, db.media);
+      if (!isAdmin) return rls();
+      db.media.unshift({ id: `m${db.media.length + 1}`, ...body }); return json(201, []);
+    }
+    const PUB = '/storage/v1/object/public/trip-images/', OBJ = '/storage/v1/object/trip-images/';
+    if (p.startsWith(PUB)) {
+      const f = db.files.get(decodeURIComponent(p.slice(PUB.length)));
       return f ? route.fulfill({ status: 200, contentType: 'image/jpeg', headers: cors, body: f }) : route.fulfill({ status: 404, headers: cors });
     }
+    if (p === '/storage/v1/object/list/trip-images') return json(200, isAdmin ? [...db.files.keys()].filter((k) => k.startsWith(`${body.prefix}/`)).map((k) => ({ name: k.slice(body.prefix.length + 1) })) : []);
     if (p.startsWith('/storage/v1/object/trip-images')) {
       if (!isAdmin) return json(403, { statusCode: '403', error: 'Unauthorized', message: 'new row violates row-level security policy' });
-      if (req.method() === 'POST') { const name = p.split('/').pop(); const raw = req.postDataBuffer(); const from = raw.indexOf(Buffer.from([0xff, 0xd8, 0xff])); const to = raw.lastIndexOf(Buffer.from([0xff, 0xd9])); db.files.set(name, from >= 0 && to > from ? raw.subarray(from, to + 2) : raw); /* the library sends the photo as one part of a form */ return json(200, { Key: `trip-images/${name}`, Id: name }); }
+      if (req.method() === 'POST') { const name = decodeURIComponent(p.slice(OBJ.length)); const raw = req.postDataBuffer(); const from = raw.indexOf(Buffer.from([0xff, 0xd8, 0xff])); const to = raw.lastIndexOf(Buffer.from([0xff, 0xd9])); db.files.set(name, from >= 0 && to > from ? raw.subarray(from, to + 2) : raw); /* the library sends the photo as one part of a form */ return json(200, { Key: `trip-images/${name}`, Id: name }); }
       if (req.method() === 'DELETE') { for (const n of body.prefixes) db.files.delete(n); return json(200, body.prefixes.map((name) => ({ name }))); }
     }
     return json(404, { message: `not stubbed: ${req.method()} ${p}` });
@@ -114,6 +127,13 @@ async function open({ as = null, down = false, viewport = { width: 1440, height:
 const strip = (html) => html.replace(/ data-(trip|trip-id|kind)="[^"]*"/g, '');
 const cardsHtml = (page) => page.$$eval('[data-trips-section] [data-trips] > .card:not([data-trip-fixed])', (els) => els.map((e) => { const c = e.cloneNode(true); c.querySelectorAll('.cms-tools').forEach((t) => t.remove()); return c.outerHTML; }));
 const titles = (page) => page.$$eval('[data-trips-section] [data-trips] > .card:not([data-trip-fixed]) h3', (els) => els.map((e) => e.textContent));
+// Choose the card photo through the picker's Upload tab.
+const uploadPhoto = async (page, file) => {
+  await page.click('.cms-photo-btn');
+  await page.waitForSelector('dialog.cms-picker[open]');
+  await page.setInputFiles('.mp-file', file);
+  await page.waitForSelector('dialog.cms-picker', { state: 'detached' });
+};
 const editOn = async (page) => { await page.waitForSelector('.cms-bar'); await page.click('.cms-switch'); await page.waitForSelector('.cms-add'); };
 // Type into a field that may sit inside a collapsed group (as someone who opened the group would).
 const setField = async (page, name, value) => { await page.$eval(`.cms-form [name=${name}]`, (el) => { const d = el.closest('details'); if (d) d.open = true; }); await page.fill(`.cms-form [name=${name}]`, value); };
@@ -123,10 +143,12 @@ describe('trip cards from Supabase and homepage Edit Mode', { skip: playwright ?
   before(async () => {
     useTempMock('courtside-cms-');
     srv = await startServer();
+    _setFetch(async () => new Response('{}', { status: 401 })); // the milestone email route would otherwise call the real Supabase
     browser = await playwright.chromium.launch();
     PHOTO = await sharp({ create: { width: 3000, height: 2000, channels: 3, background: { r: 60, g: 120, b: 90 } } }).jpeg().toBuffer();
   });
   after(async () => {
+    _setFetch(null);
     for (const c of contexts) await c.close().catch(() => {});
     await browser?.close();
     await srv?.close();
@@ -227,100 +249,107 @@ describe('trip cards from Supabase and homepage Edit Mode', { skip: playwright ?
     assert.deepEqual(errors, []);
   });
 
-  test('add a trip: the preview is the published card, the photo is resized, and the row carries the COMING SOON defaults', async () => {
+  test('Float a trip: four fields and optional dates, a photo from upload or the library, a preview that is the published card, saved as a teaser', async () => {
     const { page, db, errors } = await open({ as: 'admin' });
     await editOn(page);
     await page.click('.cms-add');
-    await page.waitForSelector('dialog.cms-dialog[open]');
-    assert.equal(await page.textContent('#cms-title'), 'Add a trip');
-    assert.equal(await page.textContent('.cms-save'), 'Confirm & Publish');
-    assert.equal(await page.$eval('.cms-details', (d) => d.open), false, 'Card details starts collapsed');
-    assert.deepEqual(await page.evaluate(() => ['badge', 'footer_note', 'cta_label', 'inquiry_url'].map((n) => document.forms[0].elements[n]?.value ?? document.querySelector(`.cms-form [name=${n}]`).value)), ['COMING SOON', 'Register your interest', 'Keep me posted ↗', '#/waitlist']);
+    await page.waitForSelector('dialog.cms-quick[open]');
+    assert.equal(await page.textContent('#cms-title'), 'Float a trip');
+    assert.equal(await page.textContent('.cms-save'), 'Float this trip');
+    assert.deepEqual(await page.$$eval('.cms-quick .cms-fields label', (l) => l.map((x) => x.firstChild.textContent.trim())), ['Title', 'Location', 'Short description', 'Dates']);
+    assert.equal(await page.$('.cms-quick [name=badge], .cms-quick [name=footer_note], .cms-quick [name=inquiry_url], .cms-quick [name=whole_card_link], .cms-quick [name=cta_label], .cms-quick details'), null, 'no implementation fields');
     await page.click('.cms-save');
     assert.equal(await page.textContent('.cms-error'), 'Add a photo first.');
-    await page.setInputFiles('#cms-file', { name: 'notes.heic', mimeType: 'image/heic', buffer: Buffer.from('x') });
-    await page.waitForFunction(() => document.querySelector('.cms-file-note').classList.contains('error'));
-    assert.match(await page.textContent('.cms-file-note'), /HEIC photos can’t be used directly/);
-    await page.setInputFiles('#cms-file', { name: 'geneva.jpg', mimeType: 'image/jpeg', buffer: PHOTO });
-    await page.waitForFunction(() => /^Ready: 1440 × 960/.test(document.querySelector('.cms-file-note').textContent));
-    await page.click('.cms-save');
-    assert.equal(await page.textContent('.cms-error'), 'Give the trip a title.');
-    await page.fill('#cms-title-input, .cms-form [name=title]', 'Geneva in May');
+    // the picker: Upload and Courtside Library; a wrong file type is explained
+    await page.click('.cms-photo-btn');
+    await page.waitForSelector('dialog.cms-picker[open]');
+    assert.deepEqual(await page.$$eval('.mp-tabs [role=tab]', (t) => t.map((x) => x.textContent)), ['Upload', 'Courtside Library']);
+    await page.setInputFiles('.mp-file', { name: 'notes.heic', mimeType: 'image/heic', buffer: Buffer.from('x') });
+    await page.waitForFunction(() => document.querySelector('.cms-picker .cms-file-note').classList.contains('error'));
+    assert.match(await page.textContent('.cms-picker .cms-file-note'), /HEIC photos can’t be used directly/);
+    await page.click('.cms-picker .cms-cancel');
+    await page.fill('.cms-form [name=title]', 'Geneva in May');
+    await uploadPhoto(page, { name: 'geneva.jpg', mimeType: 'image/jpeg', buffer: PHOTO });
     await page.fill('.cms-form [name=location]', 'SWITZERLAND');
     await page.fill('.cms-form [name=description]', 'Lakeside clay.\nFive easy days.');
-    // The preview: same function, same CSS, same width as a card on the page behind it.
-    const pv = await page.evaluate(() => { const p = document.querySelector('.cms-preview'); const live = document.querySelector('[data-trips] .card').getBoundingClientRect().width; const img = p.querySelector('img'); const s = getComputedStyle(img); return { w: p.querySelector('.card').getBoundingClientRect().width, live, h: getComputedStyle(p.querySelector('.card-image')).height, fit: s.objectFit, pos: s.objectPosition, src: img.getAttribute('src').slice(0, 5), inert: p.inert, html: p.innerHTML }; });
-    assert.equal(Math.round(pv.w), Math.round(pv.live));
-    assert.deepEqual({ h: pv.h, fit: pv.fit, pos: pv.pos, src: pv.src, inert: pv.inert }, { h: '245px', fit: 'cover', pos: '50% 35%', src: 'blob:', inert: true });
+    const pv = await page.evaluate(() => { const p = document.querySelector('.cms-preview'); const live = document.querySelector('[data-trips] .card').getBoundingClientRect().width; const img = p.querySelector('img'); const s = getComputedStyle(img); return { w: p.querySelector('.card').getBoundingClientRect().width, live, h: getComputedStyle(p.querySelector('.card-image')).height, fit: s.objectFit, pos: s.objectPosition, inert: p.inert, kind: p.querySelector('.card').getAttribute('data-kind'), badge: p.querySelector('.image-tag').textContent, html: p.innerHTML }; });
+    assert.equal(Math.round(pv.w), Math.round(pv.live), 'the preview is a real card wide');
+    assert.deepEqual({ h: pv.h, fit: pv.fit, pos: pv.pos, inert: pv.inert, kind: pv.kind, badge: pv.badge }, { h: '245px', fit: 'cover', pos: '50% 35%', inert: true, kind: 'soon', badge: 'COMING SOON' });
     await page.click('.cms-sizes [data-size=phone]');
     assert.deepEqual(await page.$eval('.cms-preview', (p) => ({ w: Math.round(p.querySelector('.card').getBoundingClientRect().width), h: getComputedStyle(p.querySelector('.card-image')).height })), { w: 351, h: '260px' });
     await page.click('.cms-sizes [data-size=desktop]');
-    await page.$eval('.cms-form [name=inquiry_url]', (el) => { el.value = 'javascript:alert(1)'; });
+    assert.equal(writes(db).filter((c) => c.path === '/rest/v1/trips').length, 0, 'the trip is not saved until asked');
     await page.click('.cms-save');
-    assert.equal(await page.textContent('.cms-error'), 'The link must start with /, #/ or https://');
-    assert.equal(await page.$eval('.cms-details', (d) => d.open), true, 'the group opens to show the field at fault');
-    assert.equal(writes(db).length, 0, 'nothing is sent until the form is valid');
-    await setField(page, 'inquiry_url', '#/waitlist');
-    await setField(page, 'fora_url', 'https://fora.example/geneva');
-    await setField(page, 'internal_notes', 'Net 18%');
-    await page.click('.cms-save');
-    await page.waitForSelector('dialog.cms-dialog', { state: 'detached' });
+    await page.waitForSelector('dialog.cms-quick', { state: 'detached' });
     await page.waitForFunction(() => document.querySelectorAll('[data-trips] > .card[data-trip-id]').length === 4);
-    assert.equal(await page.textContent('.cms-bar-msg'), 'Published.');
-    // What was sent
-    const upload = db.calls.find((c) => c.method === 'POST' && c.path.startsWith('/storage/v1/object/trip-images/'));
-    assert.ok(upload.admin, 'the upload carries the admin’s own token');
+    assert.equal(await page.textContent('.cms-bar-msg'), 'Published as a teaser.');
     const [name, bytes] = [...db.files.entries()][0];
-    assert.match(name, /^[0-9a-f-]{36}\.jpg$/);
+    assert.match(name, /^trips\/geneva-in-may\/[0-9a-f-]{36}\.jpg$/, 'in this trip’s own folder');
     const meta = await sharp(bytes).metadata();
     assert.deepEqual({ w: meta.width, h: meta.height, f: meta.format }, { w: 1440, h: 960, f: 'jpeg' });
-    assert.ok(bytes.length < PHOTO.length + 200000 && bytes.length < 5 * 1024 * 1024);
     const row = db.trips[3];
-    assert.match(row.slug, /^geneva-in-may-[a-z0-9]{4}$/);
-    assert.deepEqual({ ...row, id: 0, slug: 0 }, { id: 0, slug: 0, title: 'Geneva in May', location: 'SWITZERLAND', description: 'Lakeside clay.\nFive easy days.', badge: 'COMING SOON', footer_note: 'Register your interest', cta_label: 'Keep me posted ↗', inquiry_url: '#/waitlist', whole_card_link: false, image_url: `${FAKE}/storage/v1/object/public/trip-images/${name}`, image_path: name, image_alt: 'Geneva in May', host_name: null, status: 'published', display_order: 40 });
-    assert.deepEqual(db.internal.get(row.id), { trip_id: row.id, fora_url: 'https://fora.example/geneva', internal_notes: 'Net 18%' });
-    assert.ok(!('fora_url' in row) && !('internal_notes' in row), 'internal fields never go into the public table');
-    // The published card is the preview, with the stored photo in place of the local one.
+    assert.deepEqual({ ...row, id: 0 }, { id: 0, page_kind: 'template', title: 'Geneva in May', location: 'SWITZERLAND', description: 'Lakeside clay.\nFive easy days.', dates_text: '', image_url: `${FAKE}/storage/v1/object/public/trip-images/${name}`, image_path: name, image_alt: 'Geneva in May', status: 'published', stage: 'teaser', display_order: 40, slug: 'geneva-in-may', whole_card_link: false, badge: 'COMING SOON', footer_note: 'Register your interest', cta_label: 'Keep me posted ↗', inquiry_url: '#/waitlist' });
     const published = strip((await cardsHtml(page))[3]);
-    const previewed = strip(pv.html).replace(/src="blob:[^"]*"/, `src="${row.image_url}"`).replace('alt=""', 'alt="Geneva in May"');
-    assert.equal(published, previewed);
-    assert.equal(await page.$eval('[data-trip^="geneva-in-may"] img', (i) => i.complete && i.naturalWidth), 1440);
+    assert.equal(published, strip(pv.html), 'the published card is the preview');
+    assert.equal(await page.$eval('[data-trip="geneva-in-may"] img', (i) => i.complete && i.naturalWidth), 1440);
+    // a second trip with the same title gets its own address; its photo comes from the Courtside Library
+    await page.click('.cms-add');
+    await page.fill('.cms-form [name=title]', 'Geneva in May');
+    await page.fill('.cms-form [name=dates_text]', 'May 3 – 9, 2027');
+    await page.click('.cms-photo-btn');
+    await page.click('.mp-tabs [data-tab=library]');
+    await page.waitForSelector('[data-grid=library] .mp-thumb');
+    assert.equal(await page.$('[data-grid=trip] .mp-thumb'), null, 'a new trip is not shown another trip’s uploads');
+    assert.deepEqual(await page.$$eval('.mp-filter button', (b) => b.map((x) => x.textContent)), ['All', 'Tennis', 'Mountains', 'Desert', 'Forest', 'City', 'Coast', 'Dining']);
+    await page.click('.mp-filter [data-tag=Coast]');
+    assert.equal(await page.$$eval('[data-grid=library] .mp-thumb', (t) => t.length), 1);
+    await page.click('[data-grid=library] .mp-thumb');
+    await page.waitForSelector('dialog.cms-picker', { state: 'detached' });
+    assert.equal(await page.textContent('.cms-preview .cardfoot span'), 'May 3 – 9, 2027', 'dates show on the card when given');
+    await page.click('.cms-save');
+    await page.waitForSelector('dialog.cms-quick', { state: 'detached' });
+    assert.match(db.trips[4].slug, /^geneva-in-may-[a-z0-9]{4}$/);
+    assert.deepEqual({ url: db.trips[4].image_url, path: db.trips[4].image_path, note: db.trips[4].footer_note }, { url: '/assets/coast.jpg', path: null, note: 'May 3 – 9, 2027' });
+    assert.equal(db.files.size, 1, 'a library photo is not copied');
     assert.deepEqual(errors, []);
   });
 
-  test('edit a trip: prefilled with its data and photo; saving changes the row; a new photo replaces and removes the old one', async () => {
+  test('edit a trip card: prefilled; saving changes the row; a new upload replaces and removes the old photo; Studio is one click away', async () => {
     const { page, db } = await open({ as: 'admin' });
     db.files.set('old.jpg', PHOTO);
     Object.assign(db.trips[1], { image_url: `${FAKE}/storage/v1/object/public/trip-images/old.jpg`, image_path: 'old.jpg' });
-    db.internal.set(db.trips[1].id, { trip_id: db.trips[1].id, fora_url: 'https://fora.example/m', internal_notes: 'hold' });
     await editOn(page);
     await page.hover('[data-trip="mallorca"]');
     await page.click('[data-trip="mallorca"] .cms-edit-btn');
-    await page.waitForSelector('dialog.cms-dialog[open]');
-    assert.equal(await page.textContent('#cms-title'), 'Edit trip');
+    await page.waitForSelector('dialog.cms-quick[open]');
+    assert.equal(await page.textContent('#cms-title'), 'Edit trip card');
     assert.equal(await page.textContent('.cms-save'), 'Save Changes');
     assert.equal(await page.inputValue('.cms-form [name=title]'), 'A little more Mallorca');
     assert.equal(await page.inputValue('.cms-form [name=description]'), 'A future Courtside experience.\nHosts, dates and details coming soon.');
     assert.equal(await page.$eval('.cms-preview img', (i) => i.getAttribute('src')), db.trips[1].image_url);
-    await page.waitForFunction(() => document.querySelector('.cms-form [name=internal_notes]').value === 'hold');
+    assert.equal(await page.getAttribute('.cms-more a', 'href'), '/admin/trips/mallorca');
     await page.fill('.cms-form [name=title]', 'Mallorca in June');
     assert.equal(await page.textContent('.cms-preview h3'), 'Mallorca in June', 'the preview follows every keystroke');
     await page.click('.cms-save');
-    await page.waitForSelector('dialog.cms-dialog', { state: 'detached' });
+    await page.waitForSelector('dialog.cms-quick', { state: 'detached' });
     assert.deepEqual(await titles(page), ['The Spanish Offseason', 'Mallorca in June', 'Courtside in Charleston']);
-    assert.equal(db.trips[1].slug, 'mallorca', 'the slug never changes on edit');
-    assert.equal(db.trips[1].image_path, 'old.jpg', 'the photo is kept when none is chosen');
-    assert.deepEqual([...db.files.keys()], ['old.jpg']);
-    // now replace the photo
+    assert.equal(db.trips[1].slug, 'mallorca', 'the address never changes on edit');
+    assert.deepEqual([...db.files.keys()], ['old.jpg'], 'the photo is kept when none is chosen');
     await page.hover('[data-trip="mallorca"]');
     await page.click('[data-trip="mallorca"] .cms-edit-btn');
-    await page.setInputFiles('#cms-file', { name: 'new.png', mimeType: 'image/png', buffer: await sharp(PHOTO).resize(900).png().toBuffer() });
-    await page.waitForFunction(() => /^Ready: 900 × 600/.test(document.querySelector('.cms-file-note').textContent));
+    await uploadPhoto(page, { name: 'new.png', mimeType: 'image/png', buffer: await sharp(PHOTO).resize(900).png().toBuffer() });
     await page.click('.cms-save');
-    await page.waitForSelector('dialog.cms-dialog', { state: 'detached' });
+    await page.waitForSelector('dialog.cms-quick', { state: 'detached' });
     assert.equal(db.files.has('old.jpg'), false, 'the replaced photo is removed from storage');
     assert.equal(db.files.size, 1);
-    assert.equal(db.trips[1].image_path, [...db.files.keys()][0]);
+    assert.match(db.trips[1].image_path, /^trips\/mallorca\//);
+    // the Spain card keeps its own badge, footer and link in the preview and when saved
+    await page.hover('[data-trip="spanish-offseason"]');
+    await page.click('[data-trip="spanish-offseason"] .cms-edit-btn');
+    Object.assign(db.trips[0], { stage: 'live', page_kind: 'custom' });
+    assert.equal(await page.$eval('.cms-preview .card', (c) => c.getAttribute('data-kind')), 'live');
+    page.once('dialog', (dlg) => dlg.accept());
+    await page.click('.cms-cancel');
   });
 
   test('delete: a confirmation naming the trip; Cancel keeps it; Delete removes the row and only an uploaded photo', async () => {
@@ -356,23 +385,22 @@ describe('trip cards from Supabase and homepage Edit Mode', { skip: playwright ?
     const { page, db } = await open({ as: 'admin', denyWrites: false });
     await editOn(page);
     await page.click('.cms-add');
-    await page.setInputFiles('#cms-file', { name: 'a.jpg', mimeType: 'image/jpeg', buffer: PHOTO });
-    await page.waitForFunction(() => /^Ready/.test(document.querySelector('.cms-file-note').textContent));
     await page.fill('.cms-form [name=title]', 'Refused trip');
-    // storage accepts, the table refuses
+    await uploadPhoto(page, { name: 'a.jpg', mimeType: 'image/jpeg', buffer: PHOTO });
+    assert.equal(db.files.size, 1);
+    // storage accepted the photo; now the table refuses the row
     await page.route(`${FAKE}/rest/v1/trips*`, (route) => route.request().method() === 'POST' ? route.fulfill({ status: 403, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ code: '42501', message: 'new row violates row-level security policy for table "trips"' }) }) : route.fallback());
     await page.click('.cms-save');
-    await page.waitForFunction(() => document.querySelector('.cms-error').textContent.length > 0);
-    assert.equal(await page.textContent('.cms-error'), 'This account is not allowed to change trips.');
+    await page.waitForFunction(() => document.querySelector('.cms-quick .cms-error').textContent.length > 0);
+    assert.equal(await page.textContent('.cms-quick .cms-error'), 'This account is not allowed to change trips.');
     assert.equal(await page.inputValue('.cms-form [name=title]'), 'Refused trip');
     assert.equal(await page.isEnabled('.cms-save'), true);
     assert.equal(db.files.size, 0, 'the photo uploaded for the refused row was removed');
     assert.equal(db.trips.length, 3);
-    // delete refused
     db.denyWrites = true;
     page.once('dialog', (dlg) => dlg.accept());
     await page.click('.cms-x');
-    await page.waitForSelector('dialog.cms-dialog', { state: 'detached' });
+    await page.waitForSelector('dialog.cms-quick', { state: 'detached' });
     await page.hover('[data-trip="mallorca"]');
     await page.click('[data-trip="mallorca"] .cms-del-btn');
     await page.click('.cms-confirm-del');
@@ -386,7 +414,7 @@ describe('trip cards from Supabase and homepage Edit Mode', { skip: playwright ?
     await editOn(page);
     await page.locator('[data-trip="mallorca"] .cms-edit-btn').scrollIntoViewIfNeeded();
     await page.click('[data-trip="mallorca"] .cms-edit-btn');
-    await page.waitForSelector('dialog.cms-dialog[open]');
+    await page.waitForSelector('dialog.cms-quick[open]');
     const m = await page.evaluate(() => { const d = document.querySelector('.cms-dialog').getBoundingClientRect(); const p = document.querySelector('.cms-preview-col').getBoundingClientRect(); const f = document.querySelector('.cms-fields').getBoundingClientRect(); return { fits: d.width <= innerWidth, above: p.bottom <= f.top + 1 && document.querySelector('.cms-preview .card').getBoundingClientRect().bottom <= p.bottom, h: getComputedStyle(document.querySelector('.cms-preview .card-image')).height, sizes: getComputedStyle(document.querySelector('.cms-sizes')).display, scrollX: document.documentElement.scrollWidth <= innerWidth }; });
     assert.deepEqual(m, { fits: true, above: true, h: '260px', sizes: 'none', scrollX: true });
   });
@@ -394,7 +422,8 @@ describe('trip cards from Supabase and homepage Edit Mode', { skip: playwright ?
   test('Log out removes the toolbar and the sign-in; the page is the visitor’s again', async () => {
     const { page, db } = await open({ as: 'admin' });
     await editOn(page);
-    await page.click('.cms-logout');
+    assert.equal(await page.getAttribute('.cms-bar a.cms-studio-link', 'href'), '/admin', 'the toolbar links to the Command Center');
+    await page.click('button.cms-logout');
     await page.waitForSelector('.cms-bar', { state: 'detached' });
     assert.equal(await page.$('.cms-tools, .cms-add'), null);
     assert.equal(await page.evaluate(() => localStorage.getItem('courtside-auth')), null);
@@ -603,47 +632,36 @@ describe('trip cards from Supabase and homepage Edit Mode', { skip: playwright ?
     assert.equal(await down.page.$('dialog.trip-interest'), null);
   });
 
-  test('Edit Mode in the row: the + tile sits after the last trip and before the private card; a new trip slides in without wrapping', async () => {
+  test('Edit Mode in the row: the + tile ends the row; Coming Soon cards are inert; a new trip slides in without wrapping', async () => {
     const { page, db, errors } = await open({ as: 'admin' });
     await editOn(page);
     let st = await rowState(page);
     assert.deepEqual(st.order, ['spanish-offseason', 'private', 'mallorca', 'charleston', '+'], 'the + tile ends the row');
     assert.ok(st.oneLine && st.widths.every((w) => w === st.widths[0]));
+    assert.equal(await page.textContent('.cms-add'), '+Float a trip');
     assert.equal(await page.$('[data-trip-fixed] .cms-tools'), null, 'the private card has no edit or delete');
-    // Edit Mode on: a click on a Coming Soon card does nothing (no dialog, no navigation); its tools still work
+    // Edit Mode on: a click on a Coming Soon card or the private card does nothing; the tools still work
     await page.click('[data-trip="mallorca"] h3');
     await page.click('[data-trip="mallorca"] .cardfoot a');
     await page.waitForTimeout(250);
     assert.equal(await page.$('dialog'), null);
     assert.equal(new URL(page.url()).hash, '');
-    await page.hover('[data-trip="mallorca"]');
-    await page.click('[data-trip="mallorca"] .cms-edit-btn');
-    await page.waitForSelector('dialog.cms-dialog[open]');
-    assert.equal(await page.$eval('.cms-preview .card', (c) => c.getAttribute('data-kind')), 'soon', 'the preview shows the Coming Soon look');
-    await page.$eval('.cms-form [name=whole_card_link]', (el) => { el.closest('details').open = true; });
-    await page.check('.cms-form [name=whole_card_link]');
-    assert.equal(await page.$eval('.cms-preview .card', (c) => c.getAttribute('data-kind')), 'live', 'ticking “whole card is the link” previews the live look');
-    await page.uncheck('.cms-form [name=whole_card_link]');
-    page.once('dialog', (dlg) => dlg.accept()); // “Discard your changes?”
-    await page.click('.cms-cancel');
-    await page.waitForSelector('dialog.cms-dialog', { state: 'detached' });
     await page.click('.trip-next');
     await page.waitForFunction(() => document.querySelector('[data-trips-row]').scrollLeft > 100);
     await page.click('.cms-add');
-    await page.setInputFiles('#cms-file', { name: 'g.jpg', mimeType: 'image/jpeg', buffer: PHOTO });
-    await page.waitForFunction(() => /^Ready/.test(document.querySelector('.cms-file-note').textContent));
     await page.fill('.cms-form [name=title]', 'Geneva in May');
+    await uploadPhoto(page, { name: 'g.jpg', mimeType: 'image/jpeg', buffer: PHOTO });
     assert.equal(Math.round(await page.$eval('.cms-preview .card', (c) => c.getBoundingClientRect().width)), st.widths[0], 'the preview is a row card wide');
     await page.click('.cms-save');
-    await page.waitForSelector('dialog.cms-dialog', { state: 'detached' });
+    await page.waitForSelector('dialog.cms-quick', { state: 'detached' });
     await page.waitForFunction(() => document.querySelectorAll('[data-trips-row] > .card[data-trip-id]').length === 4);
     st = await rowState(page);
-    assert.deepEqual(st.order.map((o) => o.replace(/^geneva-in-may-.*/, 'new')), ['spanish-offseason', 'private', 'mallorca', 'charleston', 'new', '+']);
+    assert.deepEqual(st.order, ['spanish-offseason', 'private', 'mallorca', 'charleston', 'geneva-in-may', '+']);
     assert.ok(st.oneLine, 'still one line');
     await page.waitForFunction((id) => { const r = document.querySelector('[data-trips-row]').getBoundingClientRect(); const c = document.querySelector(`[data-trip-id="${id}"]`).getBoundingClientRect(); return c.left >= r.left - 2 && c.right <= r.right + 2; }, db.trips[3].id);
     await page.click('.cms-switch');
     await page.waitForSelector('.cms-add', { state: 'detached' });
-    assert.deepEqual((await rowState(page)).order.map((o) => o.replace(/^geneva-in-may-.*/, 'new')), ['spanish-offseason', 'private', 'mallorca', 'charleston', 'new']);
+    assert.deepEqual((await rowState(page)).order, ['spanish-offseason', 'private', 'mallorca', 'charleston', 'geneva-in-may']);
     assert.deepEqual(errors, []);
   });
 });

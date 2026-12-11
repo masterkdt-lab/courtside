@@ -147,7 +147,9 @@ async function notify(request) {
   const t = Array.isArray(trip.data) ? trip.data[0] : null;
   if (!t) return json(404, { ok: false, reason: 'not_found' });
   if (event === 'live' && t.stage !== 'live') return json(409, { ok: false, reason: 'not_live' });
-  const hero = draft.data?.[0]?.content?.photos?.[0]?.url || (t.page_kind === 'custom' ? t.image_url : '');
+  // The hero is the first photo of the page; until the page has been edited that is the card's own photo.
+  const photos = draft.data?.[0]?.content?.photos;
+  const hero = photos ? photos[0]?.url : t.image_url;
   const done = [!!hero, t.price_per_player != null, !!t.host?.name, !!String(t.dates_text || '').trim(), !!internal.data?.[0]?.fora_url];
   const mail = tripMilestone({
     event, by: user.data?.email || '',

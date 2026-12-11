@@ -81,6 +81,10 @@
     d.addEventListener('cancel', function (e) { e.preventDefault(); close(); });
     d.addEventListener('click', function (e) { if (e.target === d) close(); });
 
+    // A message about a missing answer goes away as soon as something is answered.
+    d.addEventListener('input', function (e) { var f = e.target.closest && e.target.closest('form'); if (f) f.querySelector('.form-status').textContent = ''; });
+    d.addEventListener('change', function (e) { var f = e.target.closest && e.target.closest('form'); if (f) f.querySelector('.form-status').textContent = ''; });
+
     d.querySelector('[data-form="1"]').addEventListener('submit', function (e) {
       e.preventDefault();
       var f = e.currentTarget;

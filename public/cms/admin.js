@@ -41,6 +41,13 @@
   }
 
   function showSignedIn(p) {
+    // An admin gets the Command Center (public/cms/command-center.js) in place of this small card.
+    if (p.role === 'admin' && window.courtsideCommandCenter && window.courtsideTrips) {
+      $('main').hidden = true;
+      status('');
+      auth.client().then(function (c) { window.courtsideCommandCenter.mount($('cc'), c, p); });
+      return;
+    }
     $('in-email').textContent = p.email;
     $('in-role').textContent = p.role;
     $('in-note').textContent = ROLE_NOTES[p.role] || ROLE_NOTES.guest;

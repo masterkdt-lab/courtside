@@ -4,10 +4,12 @@
 <meta name="robots" content="noindex,nofollow">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#344c3b">
-<title>Team sign-in — Courtside Travel Co.</title>
+<title>Courtside Studio</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/styles.css">
 <link rel="stylesheet" href="/v2.css">
+<link rel="stylesheet" href="/cms/edit-mode.css">
+<link rel="stylesheet" href="/cms/studio.css">
 <style>
 .adm{min-height:100vh;display:flex;flex-direction:column;align-items:center;padding:56px 20px 40px;box-sizing:border-box}
 .adm .logo{color:var(--ink);text-decoration:none}
@@ -25,9 +27,10 @@
 .adm-status.error{color:#a23b2a}
 .adm-status.ok{color:var(--green)}
 .adm-role{display:inline-block;margin-top:10px;padding:4px 9px;font-size:10px;letter-spacing:.8px;text-transform:uppercase;background:var(--pale);color:var(--green);border-radius:2px}
-.adm [hidden]{display:none!important}
+.adm [hidden],.adm[hidden]{display:none!important}
 </style>
 </head><body>
+<div id="cc" hidden></div>
 <main class="adm" id="main">
   <a class="logo" href="/">Courtside<small>TRAVEL CO.</small></a>
 
@@ -88,5 +91,9 @@
 </main>
 <script src="/cms/supabase-config.js"></script>
 <script src="/cms/auth.js"></script>
+<script>window.courtsideEditMode = true; /* the homepage toolbar is not for this page */</script>
+<script src="/cms/trips.js"></script>
+<script src="/cms/quick-add.js"></script>
+<script src="/cms/command-center.js"></script>
 <script src="/cms/admin.js"></script>
 </body></html>

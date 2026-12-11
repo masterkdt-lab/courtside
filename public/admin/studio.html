@@ -1,0 +1,34 @@
+<!doctype html><html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#344c3b">
+<title>Studio — Courtside</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/styles.css">
+<link rel="stylesheet" href="/v2.css">
+<link rel="stylesheet" href="/cms/edit-mode.css">
+<link rel="stylesheet" href="/cms/studio.css">
+</head><body>
+<div class="st" id="studio">
+  <div class="st-bar">
+    <a class="st-link" href="/admin">← Studio</a>
+    <span class="st-title" id="st-title">Loading…</span><span class="st-stage" id="st-stage" hidden></span>
+    <div class="st-tabs" role="tablist"><button type="button" role="tab" data-tab="page" aria-selected="true">Page Builder</button><button type="button" role="tab" data-tab="ops" aria-selected="false">Ops &amp; Roster</button></div>
+    <span class="st-pill" id="st-pill" role="status" aria-live="polite">Saved</span>
+    <button type="button" class="st-btn" id="st-save">Save Draft</button>
+    <button type="button" class="st-btn ghost" id="st-publish" hidden>Publish changes</button>
+    <a class="st-link" id="st-view" href="/" target="_blank" rel="noopener" hidden>View live ↗</a>
+  </div>
+  <div class="st-panel" data-panel="page"><main id="main" data-trip-page="studio"><p class="st-note">Loading…</p></main></div>
+  <div class="st-panel" data-panel="ops" hidden></div>
+</div>
+<script src="/cms/supabase-config.js"></script>
+<script src="/cms/auth.js"></script>
+<script>window.courtsideEditMode = true; /* the homepage toolbar is not for this page */</script>
+<script src="/cms/trips.js"></script>
+<script src="/cms/trip-page.js"></script>
+<script src="/cms/quick-add.js"></script>
+<script src="/cms/studio.js"></script>
+</body></html>

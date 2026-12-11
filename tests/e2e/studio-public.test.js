@@ -75,6 +75,7 @@ async function open({ at = '/', viewport = { width: 1440, height: 900 }, trips =
   await p.goto(at);
   return { page: p, db, errors };
 }
+const shot = async (page, name) => { if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${name}.png` }); };
 const progress = (page) => page.$$eval('.pm-progress span', (s) => s.map((x) => x.classList.contains('on')));
 
 describe('Courtside Studio, the public side', { skip: playwright ? false : 'playwright is not installed' }, () => {
@@ -101,6 +102,7 @@ describe('Courtside Studio, the public side', { skip: playwright ? false : 'play
     assert.deepEqual(await progress(page), [true, false, false], 'the first segment starts filled');
     const look = await page.$eval('dialog.pm', (d) => { const bar = d.querySelector('.pm-progress'); const h = getComputedStyle(d.querySelector('h2')); return { barH: bar.getBoundingClientRect().height, barTop: Math.round(bar.getBoundingClientRect().top - d.getBoundingClientRect().top), on: getComputedStyle(bar.children[0]).backgroundColor, bg: getComputedStyle(d).backgroundColor, serif: /Playfair/.test(h.fontFamily), photo: d.querySelector('.pm-photo img').getAttribute('src'), labels: [...d.querySelectorAll('[data-form="1"] label')].map((l) => l.textContent), button: d.querySelector('[data-form="1"] button').textContent, font: getComputedStyle(d.querySelector('#pm-email')).fontSize }; });
     assert.deepEqual(look, { barH: 3, barTop: 0, on: 'rgb(52, 76, 59)', bg: 'rgb(255, 253, 248)', serif: true, photo: '/assets/private-trip.jpg', labels: ['First name', 'Email', 'Where in the world are you thinking?'], button: 'Continue →', font: '16px' });
+    await shot(page, 'pm-1');
     await page.click('[data-form="1"] button');
     assert.equal(await page.textContent('[data-form="1"] .form-status'), 'Add your first name.');
     await page.fill('#pm-name', 'Ana');
@@ -122,10 +124,12 @@ describe('Courtside Studio, the public side', { skip: playwright ? false : 'play
     await page.click('[data-form="2"] button');
     assert.equal(await page.textContent('[data-form="2"] .form-status'), 'Choose a rough timing.');
     await page.click('.option:has-text("Fall 2027")');
+    assert.equal(await page.textContent('[data-form="2"] .form-status'), '', 'the reminder clears once something is chosen');
     await page.waitForFunction(() => getComputedStyle([...document.querySelectorAll('.pm-options .option')].find((o) => o.textContent === 'Fall 2027')).borderTopColor === 'rgb(52, 76, 59)'); // the chosen card is outlined in green
     await page.click('.option:has-text("7–10")');
     await page.click('.option:has-text("4+ locked in")');
     await page.fill('#pm-note', 'Six couples, one birthday');
+    await shot(page, 'pm-2');
     await page.click('[data-form="2"] button');
     await page.waitForSelector('.pm-step[data-step="3"]:not([hidden])');
     assert.deepEqual(await progress(page), [true, true, true]);
@@ -172,6 +176,9 @@ describe('Courtside Studio, the public side', { skip: playwright ? false : 'play
     const { page, errors } = await open({ at: '/trips/geneva' });
     await page.waitForSelector('[data-trip-page] .triptitle h1');
     assert.deepEqual(await skeleton(page), want, 'same sections, in the same order, laid out by the same CSS');
+    const dayLook = (pg) => pg.evaluate(() => { const d = document.querySelector('#main .day'); const label = getComputedStyle(d.querySelector('span')); const body = d.querySelector('.tp-daytext') || d.querySelector('div'); const t = getComputedStyle(body); return { label: [label.fontSize, label.color], text: [t.fontSize, t.color, t.letterSpacing] }; });
+    assert.deepEqual(await dayLook(page), await dayLook(spain.page), 'itinerary rows read exactly as Spain’s do');
+    await shot(page, 'trip-page');
     const text = await page.evaluate(() => { const q = (s) => document.querySelector(s).textContent; return { title: document.title, h1: q('.triptitle h1'), eyebrow: q('.triptitle .eyebrow'), sub: [...document.querySelectorAll('.triptitle p')].map((p) => p.textContent), host: q('.hostinline').replace(/\s+/g, ' '), hostHref: document.querySelector('.hostinline').getAttribute('href'), facts: [...document.querySelectorAll('.facts > div')].map((d) => d.textContent), h2: document.querySelector('.content-section h2').innerHTML, days: [...document.querySelectorAll('.day')].map((d) => d.textContent), price: q('.price'), priceLine: q('aside.sticky p.small'), questions: [...document.querySelectorAll('summary')].map((s) => s.textContent), canonical: document.querySelector('link[rel=canonical]').href }; });
     assert.deepEqual(text, { title: 'Geneva in May — Courtside Travel Co.', h1: 'Geneva in May', eyebrow: 'A WEEK ON THE LAKE', sub: ['Lake Geneva · 6 nights', 'May 3 – 9, 2027'], host: 'Hosted by KatieMeet your host ↗', hostHref: '/hosts/katie', facts: ['6 nightsSunday to Saturday', 'Up to 10 guestsA small circle', 'Red clayFour mornings'], h2: 'Water, clay<br>and long lunches.', days: ['SUNArrive.Dinner by the water.', 'MONPlay.Clay in the morning.'], price: '$4,200', priceLine: '$4,200 per player for the tennis experience, paid to Courtside. Lodging and travel are booked separately through Fora, about $1,800 per guest.',
       questions: ['Can I come on my own?', 'Can my partner come without playing?', 'How much time will we spend with Katie?', 'Is my place reserved when I send a request?', 'What are the payment and cancellation terms?'], canonical: 'https://courtsidetravel.co/trips/geneva' });
