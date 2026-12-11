@@ -99,8 +99,11 @@ test('the allow-list: eleven pages, eleven files, four directories, four redirec
   assert.ok(resolveStatic('/fonts/f0.woff2').endsWith(under('fonts', 'f0.woff2')));
   assert.ok(resolveStatic('/fonts/fonts.css').endsWith(under('fonts', 'fonts.css')));
   assert.ok(resolveStatic('/js/trips.js').endsWith(under('js', 'trips.js')));
+  // Courtside Studio (vercel.json rewrites): a Studio-built trip page is the SPA shell; /admin/trips/<slug> is the Studio page.
+  assert.ok(resolveStatic('/trips/mallorca').endsWith(under('index.html')));
+  assert.ok(resolveStatic('/admin/trips/mallorca').endsWith(under('admin', 'studio.html')));
   // No longer pages or files.
-  for (const p of ['/pros', '/site', '/site.html', '/index.html', '/privacy.html', '/404.html', '/invite.html', '/trips.html', '/trips/spanish-offseason.html', '/hosts', '/hosts/katie.html', '/trips/mallorca', '/pros.html', '/images/hero/hero.jpg', '/fonts.css']) {
+  for (const p of ['/pros', '/site', '/site.html', '/index.html', '/privacy.html', '/404.html', '/invite.html', '/trips.html', '/trips/spanish-offseason.html', '/hosts', '/hosts/katie.html', '/trips/Mallorca', '/trips/a/b', '/admin/trips', '/pros.html', '/images/hero/hero.jpg', '/fonts.css']) {
     assert.equal(resolveStatic(p), null, p);
   }
 });
@@ -163,7 +166,7 @@ test('legacy personal links and the old page URLs redirect (302), exactly like m
 });
 
 test('an unknown path is a 404: public/404.html as text/html when it exists, the plain text otherwise', async () => {
-  for (const p of ['/nope', '/trips/mallorca', '/invite.html', '/assets/missing.jpg', '/404', '/404.html', '/pros', '/images/hero/hero.jpg', '/host-desk']) {
+  for (const p of ['/nope', '/trips/Not_A_Slug', '/invite.html', '/assets/missing.jpg', '/404', '/404.html', '/pros', '/images/hero/hero.jpg', '/host-desk']) {
     const res = await get(p);
     assert.equal(res.status, 404, p);
     const body = await res.text();

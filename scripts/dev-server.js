@@ -104,8 +104,15 @@ async function sendNotFound(req, res) {
 // directories. Inside a directory the path may nest (assets/og/<file>), but every segment must be
 // a safe name (no "..", no dotfiles, no empty segment) and the resolved path must stay inside its
 // folder.
+// The two rewrites vercel.json adds for Courtside Studio: a Studio-built trip page is the SPA shell, and
+// /admin/trips/<slug> is the Studio page. Fixed pages (PAGES) are matched first, as files are on Vercel.
+export const TRIP_PAGE = /^\/trips\/[a-z0-9][a-z0-9-]{0,79}$/;
+export const STUDIO_PAGE = /^\/admin\/trips\/[a-z0-9][a-z0-9-]{0,79}$/;
+
 export function resolveStatic(pathname) {
   if (PAGES[pathname]) return path.join(STATIC_ROOT, PAGES[pathname]);
+  if (TRIP_PAGE.test(pathname)) return path.join(STATIC_ROOT, 'index.html');
+  if (STUDIO_PAGE.test(pathname)) return path.join(STATIC_ROOT, 'admin', 'studio.html');
   if (FILE_SET.has(pathname)) return path.join(STATIC_ROOT, pathname.slice(1));
   for (const [prefix, dir] of Object.entries(DIRS)) {
     if (!pathname.startsWith(prefix)) continue;

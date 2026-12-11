@@ -34,6 +34,14 @@
     {
       "source": "/api/studio-notify",
       "destination": "/api/studio"
+    },
+    {
+      "source": "/trips/:slug",
+      "destination": "/"
+    },
+    {
+      "source": "/admin/trips/:slug",
+      "destination": "/admin/studio"
     }
   ],
   "crons": [

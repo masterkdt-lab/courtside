@@ -481,9 +481,8 @@ describe('trip cards from Supabase and homepage Edit Mode', { skip: playwright ?
     await page.evaluate(() => window.courtsideTrips.refresh());
     assert.deepEqual((await rowState(page)).order, ['private']);
     assert.equal(await page.isVisible('[data-trips-section] h2'), true);
-    // the private card opens the private-groups page
-    await page.click('[data-trip-fixed] a');
-    await page.waitForFunction(() => location.pathname === '/private-groups');
+    // the private card opens the private-experience modal (tests/e2e/studio-public.test.js); its link is still /private-groups
+    assert.equal(await page.getAttribute('[data-trip-fixed] a', 'href'), '/private-groups');
     assert.deepEqual(errors, []);
   });
 

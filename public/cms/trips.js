@@ -25,7 +25,7 @@
   var KEY = String(cfg.anonKey || '');
   var ON = /^https:\/\//.test(URL_BASE) && KEY.length > 20;
   var CACHE_KEY = 'courtside-trips-v1';
-  var COLUMNS = 'id,slug,title,location,description,badge,footer_note,cta_label,inquiry_url,whole_card_link,image_url,image_path,image_alt,host_name,status,display_order';
+  var COLUMNS = 'id,slug,title,location,description,badge,footer_note,cta_label,inquiry_url,whole_card_link,image_url,image_path,image_alt,host_name,status,display_order,stage,page_kind,dates_text';
   var FIRST_PAINT_WAIT_MS = 1500;
   var FETCH_TIMEOUT_MS = 6000;
 
@@ -44,6 +44,10 @@
   function safeLink(u) { u = String(u == null ? '' : u); return /^(\/($|[^\/\\])|#\/|https:\/\/)/.test(u) && !/[\s"'<>]/.test(u) ? u : '#/waitlist'; }
   function safeImage(u, allowBlob) { u = String(u == null ? '' : u); if (allowBlob && /^blob:/.test(u)) return u; return /^(\/assets\/|https:\/\/)/.test(u) && !/[\s"'<>]/.test(u) ? u : ''; }
 
+  // A trip's stage (teaser / in_progress / live / archived) decides how its card behaves. The database keeps
+  // whole_card_link in step with it, which is also what the built-in copy carries.
+  function isLive(t) { return t.stage ? t.stage === 'live' : !!t.whole_card_link; }
+
   // opts.preview: the Edit Mode preview (a local blob: image is allowed, and links do nothing).
   function card(trip, opts) {
     opts = opts || {};
@@ -55,8 +59,8 @@
     var top = '<div class="eyebrow">' + esc(t.location) + '</div><h3>' + esc(t.title) + '</h3><p class="muted">' + lines(t.description) + '</p>';
     // data-kind drives the look (public/v2.css): "live" = a trip you can act on now (the whole card is its link),
     // "soon" = a Coming Soon teaser (softer photo, opens the interest form instead of navigating).
-    var attrs = ' data-trip="' + esc(t.slug) + '"' + (t.id ? ' data-trip-id="' + esc(t.id) + '"' : '') + ' data-kind="' + (t.whole_card_link ? 'live' : 'soon') + '"';
-    if (t.whole_card_link) {
+    var attrs = ' data-trip="' + esc(t.slug) + '"' + (t.id ? ' data-trip-id="' + esc(t.id) + '"' : '') + ' data-kind="' + (isLive(t) ? 'live' : 'soon') + '"';
+    if (isLive(t)) {
       return '<article class="card"' + attrs + '><a href="' + href + '">' + image + '<div class="cardbody">' + top +
         '<div class="cardfoot"><span>' + esc(t.footer_note) + '</span><span>' + esc(t.cta_label) + '</span></div></div></a></article>';
     }
@@ -91,7 +95,7 @@
   // Each group keeps the database's own order (display_order).
   function rowCards() {
     var live = '', soon = '';
-    for (var i = 0; i < trips.length; i++) { if (trips[i].whole_card_link) live += card(trips[i]); else soon += card(trips[i]); }
+    for (var i = 0; i < trips.length; i++) { if (isLive(trips[i])) live += card(trips[i]); else soon += card(trips[i]); }
     return live + privateCard() + soon;
   }
   var ARROW = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>';
@@ -188,14 +192,16 @@
     }).catch(function () { settle(); return list(); }).then(function (out) { clearTimeout(timer); return out; });
   }
 
-  window.courtsideTrips = { on: ON, openInterest: openInterest, card: card, list: list, find: find, grid: grid, row: row, rowControls: rowControls, arrows: arrows, hostCard: hostCard, refresh: refresh, paint: paint, FALLBACK: FALLBACK, COLUMNS: COLUMNS, safeLink: safeLink };
+  window.courtsideTrips = { on: ON, openInterest: openInterest, openPrivate: function (source) { return loadPrivateModal().then(function (m) { return m.open(source); }); }, isLive: isLive, card: card, list: list, find: find, grid: grid, row: row, rowControls: rowControls, arrows: arrows, hostCard: hostCard, refresh: refresh, paint: paint, FALLBACK: FALLBACK, COLUMNS: COLUMNS, safeLink: safeLink };
 
   // ── "Keep me posted" for a Coming Soon trip ────────────────────────────────────────────────────────────────
   // One small dialog: the trip's photo, where it is, its name, and a first name + email. Saved with a plain
   // request to Supabase's trip_interest table, which visitors can add to and never read. The Google Sheet
   // waitlist is a different thing and is not involved.
   var EMAIL = /^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/;
-  function openInterest(t) {
+  // mode 'request': the same dialog as "Request your place" on a live trip's page (saved with kind 'request').
+  function openInterest(t, mode) {
+    var request = mode === 'request';
     var old = document.querySelector('dialog.trip-interest');
     if (old) old.remove();
     var d = document.createElement('dialog');
@@ -206,13 +212,13 @@
     d.innerHTML = '<button type="button" class="ti-x" aria-label="Close">×</button>' +
       '<div class="ti-photo">' + (src ? '<img src="' + esc(src) + '" alt="' + esc(t.image_alt) + '">' : '') + '</div>' +
       '<div class="ti-body"><div class="eyebrow">' + esc(t.location || 'Coming soon') + '</div><h2 id="ti-title">' + esc(t.title) + '</h2>' +
-      '<div class="ti-ask"><p class="ti-line">Dates and hosts are still forming. Leave your email and we’ll reach out first.</p>' +
+      '<div class="ti-ask"><p class="ti-line">' + (request ? 'Tell us who you are and we’ll write to you personally with availability and a first proposal. No payment.' : 'Dates and hosts are still forming. Leave your email and we’ll reach out first.') + '</p>' +
       '<form class="ti-form" novalidate><div class="ti-fields"><label for="ti-name">First name</label><input id="ti-name" name="name" type="text" autocomplete="given-name" maxlength="80" required>' +
       '<label for="ti-email">Email</label><input id="ti-email" name="email" type="email" autocomplete="email" inputmode="email" autocapitalize="none" spellcheck="false" maxlength="254" required></div>' +
       '<input class="ti-hp" name="website" type="text" tabindex="-1" autocomplete="off" aria-hidden="true">' +
-      '<p class="ti-error" role="alert"></p><button type="submit" class="btn ti-send">Keep me posted</button>' +
+      '<p class="ti-error" role="alert"></p><button type="submit" class="btn ti-send">' + (request ? 'Request your place' : 'Keep me posted') + '</button>' +
       '<p class="ti-note">We’ll only use this to tell you about this trip. <a href="/privacy">Privacy</a></p></form></div>' +
-      '<div class="ti-done" hidden tabindex="-1"><p class="ti-line"><strong>You’re on the list.</strong></p><p class="ti-line ti-done-text"></p><button type="button" class="btn ti-close">Done</button></div></div>';
+      '<div class="ti-done" hidden tabindex="-1"><p class="ti-line"><strong>' + (request ? 'Request received.' : 'You’re on the list.') + '</strong></p><p class="ti-line ti-done-text"></p><button type="button" class="btn ti-close">Done</button></div></div>';
     document.body.appendChild(d);
     var form = d.querySelector('form');
     var error = d.querySelector('.ti-error');
@@ -222,10 +228,10 @@
     function done(name) {
       d.querySelector('.ti-ask').hidden = true;
       var box = d.querySelector('.ti-done');
-      box.querySelector('.ti-done-text').textContent = 'Thanks' + (name ? ', ' + name : '') + '. We’ll email you first when ' + t.title + ' has dates and a host.';
+      box.querySelector('.ti-done-text').textContent = 'Thanks' + (name ? ', ' + name : '') + (request ? '. We’ll write to you personally about ' + t.title + '.' : '. We’ll email you first when ' + t.title + ' has dates and a host.');
       box.hidden = false;
       box.querySelector('.ti-close').focus();
-      try { if (window.courtsideAnalytics && window.courtsideAnalytics.lead) window.courtsideAnalytics.lead('trip_interest'); } catch (e) { /* analytics is optional */ }
+      try { if (window.courtsideAnalytics && window.courtsideAnalytics.lead) window.courtsideAnalytics.lead(request ? 'trip_request' : 'trip_interest'); } catch (e) { /* analytics is optional */ }
     }
     d.querySelector('.ti-x').addEventListener('click', close);
     d.querySelector('.ti-close').addEventListener('click', close);
@@ -246,18 +252,32 @@
       fetch(URL_BASE + '/rest/v1/trip_interest', {
         method: 'POST',
         headers: { apikey: KEY, authorization: 'Bearer ' + KEY, 'content-type': 'application/json', prefer: 'return=minimal' },
-        body: JSON.stringify({ trip_id: t.id, trip_title: String(t.title).slice(0, 80), name: name.slice(0, 80), email: email }),
+        body: JSON.stringify(request ? { trip_id: t.id, trip_title: String(t.title).slice(0, 80), name: name.slice(0, 80), email: email, kind: 'request' } : { trip_id: t.id, trip_title: String(t.title).slice(0, 80), name: name.slice(0, 80), email: email }),
       }).then(function (res) {
         if (!res.ok) throw new Error('interest ' + res.status);
         done(name);
       }).catch(function () {
-        busy = false; send.disabled = false; send.textContent = 'Keep me posted';
+        busy = false; send.disabled = false; send.textContent = request ? 'Request your place' : 'Keep me posted';
         error.textContent = 'That didn’t send. Check your connection and try again.';
       });
     });
     d.showModal();
     form.elements.name.focus();
     return true;
+  }
+  var privateModalPromise = null;
+  function loadPrivateModal() {
+    if (window.courtsidePrivateModal) return Promise.resolve(window.courtsidePrivateModal);
+    if (!privateModalPromise) {
+      privateModalPromise = new Promise(function (resolve, reject) {
+        var s = document.createElement('script');
+        s.src = '/cms/private-modal.js';
+        s.onload = function () { window.courtsidePrivateModal ? resolve(window.courtsidePrivateModal) : reject(new Error('private modal')); };
+        s.onerror = function () { privateModalPromise = null; reject(new Error('private modal')); };
+        document.head.appendChild(s);
+      });
+    }
+    return privateModalPromise;
   }
   // Can this card open the form? Only a real database trip (the built-in copy has no id to file the sign-up under).
   function interestTrip(cardEl) {
@@ -278,10 +298,28 @@
         if (el) step(el, Number(b.getAttribute('data-trip-arrow')));
         return;
       }
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;
+      // The private-experience modal: the "Make your own private trip" card, and any link marked data-private-modal
+      // (the third question on every trip page). The modal's file is fetched on the first such click; if it cannot
+      // be, the link goes where it always did (/private-groups).
+      var priv = e.target.closest('[data-trips-row] [data-trip-fixed], [data-private-modal]');
+      if (priv && !document.body.classList.contains('cms-edit')) {
+        var source = priv.getAttribute('data-private-modal') || 'home-card';
+        var href = (priv.querySelector && priv.querySelector('a[href]') || priv).getAttribute('href') || '/private-groups';
+        e.preventDefault(); e.stopPropagation();
+        loadPrivateModal().then(function (m) { if (!m.open(source)) window.location.href = href; }, function () { window.location.href = href; });
+        return;
+      }
+      // "Request your place" on a Studio-built trip page.
+      var req = e.target.closest('[data-trip-request]');
+      if (req && req.closest('[data-trip-page]') && window.courtsideTripPageData) {
+        if (openInterest(window.courtsideTripPageData.trip, 'request')) { e.preventDefault(); e.stopPropagation(); }
+        return;
+      }
       // A Coming Soon card: a click anywhere on it (or on its link) opens the interest form. With Edit Mode on
       // the card does nothing (its Edit and Delete buttons are handled by Edit Mode before this runs).
       var soon = e.target.closest('[data-trips] .card[data-kind="soon"]');
-      if (!soon || e.target.closest('.cms-tools') || e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;
+      if (!soon || e.target.closest('.cms-tools')) return;
       if (document.body.classList.contains('cms-edit')) { e.preventDefault(); e.stopPropagation(); return; }
       var t = interestTrip(soon);
       if (t && openInterest(t)) { e.preventDefault(); e.stopPropagation(); }

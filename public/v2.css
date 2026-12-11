@@ -210,3 +210,48 @@ dialog.trip-interest .btn[disabled]{opacity:.6;cursor:progress}
   .ti-body h2{font-size:28px}
 }
 @media(prefers-reduced-motion:reduce){.grid.trip-scroller{scroll-behavior:auto}.card[data-kind],.trip-row::before,.trip-row::after{transition:none}.card[data-kind=live]:hover{transform:none}}
+
+/* The private-experience modal (public/cms/private-modal.js): the soft-launch form's look (ivory surface, serif
+   headline, roomy inputs, thin-bordered choice cards) with a three-part progress line across the top. */
+dialog.pm{width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 24px);padding:0;border:0;border-radius:6px;background:#fffdf8;color:var(--ink);box-shadow:0 30px 90px #00000047;overflow:hidden}
+dialog.pm[open]{display:flex;flex-direction:column}
+dialog.pm::backdrop{background:#302c24a6}
+.pm-progress{display:grid;grid-template-columns:repeat(3,1fr);gap:3px;height:3px;flex:none;background:#fffdf8}
+.pm-progress span{background:#dfe3d8;transition:background .45s ease}
+.pm-progress span.on{background:var(--green)}
+.pm-scroll{overflow:auto;min-height:0}
+.pm-step{animation:pm-in .35s ease}
+.pm-step[hidden]{display:none}
+@keyframes pm-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.pm-photo{height:170px;background:var(--pale)}
+.pm-photo img{width:100%;height:100%;object-fit:cover;object-position:center 35%;display:block}
+.pm-body{padding:30px 36px 32px}
+.pm-body .eyebrow{margin-bottom:12px}
+.pm-body h2{font-family:'Playfair Display',Georgia,serif;font-weight:400;font-size:34px;line-height:1.1;letter-spacing:-.6px;margin:0 0 12px;outline:0}
+.pm-lede{font-size:14px;line-height:1.6;color:var(--muted);margin:0 0 4px}
+.pm-form label{display:block;font-size:12px;font-weight:500;margin:18px 0 7px}
+.pm-form input:not([type=radio]):not(.hp){display:block;width:100%;font:inherit;font-size:16px;padding:13px 14px;border:1px solid var(--line);border-radius:3px;background:#fff;color:var(--ink)}
+.pm-form input:focus-visible,.pm-x:focus-visible{outline:2px solid var(--green);outline-offset:2px}
+.pm-form [aria-invalid=true]{border-color:#a23b2a}
+.pm-form .hp{position:absolute;left:-9999px;width:1px;height:1px;opacity:0}
+.pm-form .soft-choice{margin:20px 0 0}
+.pm-form .soft-choice legend{font-size:12px;font-weight:500}
+.pm-options{grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:8px;margin-top:8px}
+.pm-options .option{position:relative;margin:0;padding:14px 12px;text-align:center;font-size:13px;font-weight:500;border-radius:3px;transition:border-color .15s,background .15s}
+.pm-options .option input{position:absolute;opacity:0;width:1px;height:1px;margin:0}
+.pm-options .option:has(input:focus-visible){outline:2px solid var(--green);outline-offset:2px}
+.pm-options .option:hover{border-color:#b9b5a8}
+.pm-options .option:has(input:checked),.pm-options .option:has(input:checked):hover{border-color:var(--green);background:#edf0e8}
+.pm-form .form-status{min-height:18px;margin:12px 0 0;font-size:13px;color:#a23b2a}
+.pm-form .btn.full,.pm-done .btn.full{display:flex;width:100%;margin-top:8px;cursor:pointer}
+.pm-form .btn[disabled]{opacity:.6;cursor:progress}
+.pm-note{margin:12px 0 0;font-size:11px;color:var(--muted);text-align:center}
+.pm-note a{text-decoration:underline;text-underline-offset:3px}
+.pm-done{padding-top:44px;padding-bottom:40px}
+.pm-done .btn.full{margin-top:24px}
+.pm-x{position:absolute;top:13px;right:10px;z-index:2;width:36px;height:36px;border:0;border-radius:50%;background:#fffdf8d9;color:var(--ink);font-size:22px;line-height:1;cursor:pointer}
+.pm-x:hover{background:#fff}
+@media(max-width:800px){.pm-photo{height:130px}.pm-body{padding:22px 20px 24px}.pm-body h2{font-size:28px}.pm-options{grid-template-columns:1fr 1fr}}
+@media(prefers-reduced-motion:reduce){.pm-step{animation:none}.pm-progress span{transition:none}}
+/* Studio-built trip pages: the facts' second line is a span here (it is plain text on the Spain page). */
+[data-trip-page] .facts span{display:block}

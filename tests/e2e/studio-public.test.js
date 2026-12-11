@@ -1,0 +1,231 @@
+// tests/e2e/studio-public.test.js
+// What visitors see of Courtside Studio: the two-step private-experience modal and the Studio-built trip page at
+// /trips/<slug>. Real browser, the dev server in this process. Supabase is never contacted: the browser's calls
+// are answered here, and the server route's calls (api/studio.js) go to a fake through _setFetch. Emails are read
+// from the mailer's log.
+//
+// Run: npm run test:e2e   (needs `npx playwright install chromium`)
+
+import assert from 'node:assert/strict';
+import { after, before, beforeEach, describe, test } from 'node:test';
+import { startServer, useTempMock } from './helpers.js';
+import { _setFetch } from '../../api/studio.js';
+import { _resetSentLog, sentLog } from '../../lib/email.js';
+import { _reset as resetLimits } from '../../lib/ratelimit.js';
+
+let playwright = null;
+try { playwright = await import('playwright'); } catch { playwright = null; }
+
+const FAKE = 'https://cms.example.test';
+const CONFIG = `window.COURTSIDE_SUPABASE = { url: '${FAKE}', anonKey: 'anon-key-for-tests-0123456789' };`;
+const KATIE = { name: 'Katie Dellich', first_name: 'Katie', headshot_url: '/assets/katie.jpg', profile_url: '/hosts/katie' };
+const GENEVA = { id: '88888888-8888-4888-8888-888888888888', slug: 'geneva', title: 'Geneva in May', location: 'LAKE GENEVA, SWITZERLAND', description: 'Lakeside clay.', image_url: '/assets/coast.jpg', image_alt: 'The lake', stage: 'live', page_kind: 'template', dates_text: 'May 3 – 9, 2027', nights: 6, price_per_player: 4200, fora_estimate: 1800, max_guests: 10, status: 'published', display_order: 15, whole_card_link: true, badge: 'HOSTED BY KATIE', footer_note: 'May 3 – 9, 2027', cta_label: 'Explore the trip ↗', inquiry_url: '/trips/geneva' };
+const PAGE = { eyebrow: 'A WEEK ON THE LAKE', subline: 'Lake Geneva · 6 nights', dateline: 'May 3 – 9, 2027', photos: [{ url: '/assets/coast.jpg', alt: 'The lake' }, { url: '/assets/court.jpg', alt: 'Clay' }, { url: '/assets/spain.jpg', alt: 'Old town' }], stats: [{ strong: '6 nights', text: 'Sunday to Saturday' }, { strong: 'Up to 10 guests', text: 'A small circle' }, { strong: 'Red clay', text: 'Four mornings' }], experience: { heading: 'Water, clay\nand long lunches.', paragraphs: ['First paragraph.', 'Second paragraph.'] }, rhythm: { heading: 'Your week.', days: [{ label: 'SUN', title: 'Arrive.', text: 'Dinner by the water.' }, { label: 'MON', title: 'Play.', text: 'Clay in the morning.' }] }, pricing: { eyebrow: 'YOUR WEEK ON THE LAKE', tagline: 'Come with your people.', notice: 'Details in your proposal.' } };
+
+let srv;
+let browser;
+let inquiries; // what the server route "stored"
+const contexts = new Set();
+
+function fakeServerSupabase() {
+  inquiries = [];
+  _setFetch(async (url, init = {}) => {
+    const u = new URL(url);
+    const body = init.body ? JSON.parse(init.body) : {};
+    const ok = (data) => new Response(JSON.stringify(data), { status: 200, headers: { 'content-type': 'application/json' } });
+    if (u.pathname === '/rest/v1/rpc/private_inquiry_start') {
+      const row = { id: `99999999-9999-4999-8999-00000000000${inquiries.length}`, token: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', first_name: body.p_first_name, email: body.p_email, destination: body.p_destination, source: body.p_source, completion_status: 'partial' };
+      inquiries.push(row);
+      return ok({ id: row.id, token: row.token });
+    }
+    if (u.pathname === '/rest/v1/rpc/private_inquiry_complete') {
+      const row = inquiries.find((r) => r.id === body.p_id && r.token === body.p_token && r.completion_status === 'partial');
+      if (!row) return new Response(JSON.stringify({ code: '42501', message: 'This inquiry cannot be completed.' }), { status: 403 });
+      Object.assign(row, { timing: body.p_timing, group_size: body.p_group_size, committed: body.p_committed, note: body.p_note, completion_status: 'complete', intent_tier: body.p_committed === '4+ locked in' ? 'A' : body.p_committed === '2–3 committed' ? 'B' : 'C' });
+      return ok(row);
+    }
+    return new Response('{}', { status: 404 });
+  });
+}
+
+async function open({ at = '/', viewport = { width: 1440, height: 900 }, trips = [GENEVA], page = PAGE, host = KATIE } = {}) {
+  const context = await browser.newContext({ baseURL: srv.base, viewport });
+  contexts.add(context);
+  const db = { interest: [], calls: [] };
+  await context.route('**/cms/supabase-config.js', (route) => route.fulfill({ status: 200, contentType: 'text/javascript', body: CONFIG }));
+  await context.route((url) => !url.href.startsWith(srv.base) && !url.href.startsWith('blob:') && !url.href.startsWith('data:'), async (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    if (url.origin !== FAKE) return route.abort();
+    const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    const json = (status, data) => route.fulfill({ status, contentType: 'application/json', headers: cors, body: JSON.stringify(data) });
+    db.calls.push(`${req.method()} ${url.pathname}${url.search}`);
+    if (url.pathname === '/rest/v1/trips') {
+      const slug = (url.searchParams.get('slug') || '').replace('eq.', '');
+      if (slug) { const t = trips.find((x) => x.slug === slug && x.stage === 'live'); return json(200, t ? [{ ...t, host, page: page ? { content: page } : null }] : []); }
+      return json(200, trips.filter((t) => t.stage !== 'archived'));
+    }
+    if (url.pathname === '/rest/v1/trip_interest' && req.method() === 'POST') { db.interest.push(req.postDataJSON()); return route.fulfill({ status: 201, headers: cors }); }
+    return json(404, {});
+  });
+  const p = await context.newPage();
+  const errors = [];
+  p.on('pageerror', (e) => errors.push(String(e)));
+  await p.goto(at);
+  return { page: p, db, errors };
+}
+const progress = (page) => page.$$eval('.pm-progress span', (s) => s.map((x) => x.classList.contains('on')));
+
+describe('Courtside Studio, the public side', { skip: playwright ? false : 'playwright is not installed' }, () => {
+  before(async () => {
+    useTempMock('courtside-studio-public-');
+    process.env.EMAIL_MODE = 'log';
+    srv = await startServer();
+    browser = await playwright.chromium.launch();
+  });
+  beforeEach(() => { _resetSentLog(); resetLimits(); fakeServerSupabase(); });
+  after(async () => {
+    _setFetch(null);
+    for (const c of contexts) await c.close().catch(() => {});
+    await browser?.close();
+    await srv?.close();
+  });
+
+  test('the private-trip card opens the two-step modal: step 1 is saved at once, step 2 completes it, the tier is set and both emails go out', async () => {
+    const { page, errors } = await open();
+    await page.waitForSelector('[data-trips]:not([data-trips-pending]) [data-trip-fixed]');
+    await page.click('[data-trip-fixed] h3');
+    await page.waitForSelector('dialog.pm[open]');
+    assert.equal(new URL(page.url()).pathname, '/', 'the card no longer navigates away');
+    assert.deepEqual(await progress(page), [true, false, false], 'the first segment starts filled');
+    const look = await page.$eval('dialog.pm', (d) => { const bar = d.querySelector('.pm-progress'); const h = getComputedStyle(d.querySelector('h2')); return { barH: bar.getBoundingClientRect().height, barTop: Math.round(bar.getBoundingClientRect().top - d.getBoundingClientRect().top), on: getComputedStyle(bar.children[0]).backgroundColor, bg: getComputedStyle(d).backgroundColor, serif: /Playfair/.test(h.fontFamily), photo: d.querySelector('.pm-photo img').getAttribute('src'), labels: [...d.querySelectorAll('[data-form="1"] label')].map((l) => l.textContent), button: d.querySelector('[data-form="1"] button').textContent, font: getComputedStyle(d.querySelector('#pm-email')).fontSize }; });
+    assert.deepEqual(look, { barH: 3, barTop: 0, on: 'rgb(52, 76, 59)', bg: 'rgb(255, 253, 248)', serif: true, photo: '/assets/private-trip.jpg', labels: ['First name', 'Email', 'Where in the world are you thinking?'], button: 'Continue →', font: '16px' });
+    await page.click('[data-form="1"] button');
+    assert.equal(await page.textContent('[data-form="1"] .form-status'), 'Add your first name.');
+    await page.fill('#pm-name', 'Ana');
+    await page.fill('#pm-email', 'nope');
+    await page.click('[data-form="1"] button');
+    assert.equal(await page.textContent('[data-form="1"] .form-status'), 'Check your email address.');
+    assert.equal(inquiries.length, 0);
+    await page.fill('#pm-email', 'ana@example.com');
+    await page.fill('#pm-where', 'Patagonia');
+    await page.click('[data-form="1"] button');
+    await page.waitForSelector('.pm-step[data-step="2"]:not([hidden])');
+    assert.deepEqual(inquiries.map((r) => [r.first_name, r.email, r.destination, r.source, r.completion_status]), [['Ana', 'ana@example.com', 'Patagonia', 'home-card', 'partial']], 'saved the moment Continue is pressed');
+    assert.equal(sentLog.length, 0, 'no email for a half-finished inquiry');
+    assert.deepEqual(await progress(page), [true, true, false]);
+    const step2 = await page.$$eval('[data-form="2"] fieldset', (fs) => fs.map((f) => [f.querySelector('legend').textContent, [...f.querySelectorAll('.option')].map((o) => o.textContent)]));
+    assert.deepEqual(step2, [['Rough timing', ['Spring 2027', 'Summer 2027', 'Fall 2027', 'Flexible']], ['Total group size', ['4–6', '7–10', '11+']], ['How many are 100% ready to explore this?', ['Just me so far', '2–3 committed', '4+ locked in']]]);
+    const card = await page.$eval('[data-form="2"] .option', (o) => { const s = getComputedStyle(o); return { border: s.borderTopWidth + ' ' + s.borderTopStyle, radius: s.borderRadius, radioHidden: getComputedStyle(o.querySelector('input')).opacity }; });
+    assert.deepEqual(card, { border: '1px solid', radius: '3px', radioHidden: '0' });
+    await page.click('[data-form="2"] button');
+    assert.equal(await page.textContent('[data-form="2"] .form-status'), 'Choose a rough timing.');
+    await page.click('.option:has-text("Fall 2027")');
+    await page.waitForFunction(() => getComputedStyle([...document.querySelectorAll('.pm-options .option')].find((o) => o.textContent === 'Fall 2027')).borderTopColor === 'rgb(52, 76, 59)'); // the chosen card is outlined in green
+    await page.click('.option:has-text("7–10")');
+    await page.click('.option:has-text("4+ locked in")');
+    await page.fill('#pm-note', 'Six couples, one birthday');
+    await page.click('[data-form="2"] button');
+    await page.waitForSelector('.pm-step[data-step="3"]:not([hidden])');
+    assert.deepEqual(await progress(page), [true, true, true]);
+    assert.equal(await page.textContent('.pm-done-title'), 'Thank you, Ana.');
+    assert.deepEqual({ ...inquiries[0], id: 0, token: 0 }, { id: 0, token: 0, first_name: 'Ana', email: 'ana@example.com', destination: 'Patagonia', source: 'home-card', completion_status: 'complete', timing: 'Fall 2027', group_size: '7–10', committed: '4+ locked in', note: 'Six couples, one birthday', intent_tier: 'A' });
+    assert.deepEqual(sentLog.map((m) => m.subject).sort(), ['We have your note, Ana', '[Tier A] Private Trip Inquiry — Ana (Patagonia · 4+ locked in)']);
+    assert.deepEqual(sentLog.find((m) => m.subject.startsWith('[Tier A]')).to, ['team@courtsidetravel.co']);
+    await page.click('.pm-close');
+    await page.waitForSelector('dialog.pm', { state: 'detached' });
+    assert.deepEqual(errors, []);
+  });
+
+  test('closing after step 1 keeps the partial inquiry; tiers B and C; the modal fits a phone', async () => {
+    const { page } = await open({ viewport: { width: 390, height: 844 } });
+    await page.waitForSelector('[data-trips]:not([data-trips-pending]) [data-trip-fixed]');
+    for (const [committed, tier] of [[null, null], ['2–3 committed', 'B'], ['Just me so far', 'C']]) {
+      await page.$eval('[data-trip-fixed]', (c) => c.scrollIntoView({ inline: 'start', block: 'center', behavior: 'instant' }));
+      await page.click('[data-trip-fixed] .card-image');
+      await page.waitForSelector('dialog.pm[open]');
+      const fit = await page.$eval('dialog.pm', (d) => { const r = d.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && document.documentElement.scrollWidth <= innerWidth; });
+      assert.equal(fit, true);
+      await page.fill('#pm-name', 'Bo'); await page.fill('#pm-email', 'bo@example.com'); await page.fill('#pm-where', 'Kyoto');
+      await page.click('[data-form="1"] button');
+      await page.waitForSelector('.pm-step[data-step="2"]:not([hidden])');
+      if (!committed) { await page.keyboard.press('Escape'); await page.waitForSelector('dialog.pm', { state: 'detached' }); continue; }
+      await page.click('.option:has-text("Flexible")'); await page.click('.option:has-text("4–6")'); await page.click(`.option:has-text("${committed}")`);
+      await page.click('[data-form="2"] button');
+      await page.waitForSelector('.pm-step[data-step="3"]:not([hidden])');
+      assert.equal(inquiries.at(-1).intent_tier, tier);
+      await page.click('.pm-close');
+    }
+    assert.deepEqual(inquiries.map((r) => r.completion_status), ['partial', 'complete', 'complete']);
+    assert.ok(sentLog.some((m) => m.subject === '[Tier B] Private Trip Inquiry — Bo (Kyoto · 2–3 committed)') && sentLog.some((m) => m.subject.startsWith('[Tier C]')));
+    assert.equal(sentLog.length, 4, 'two emails for each finished inquiry, none for the one left at step 1');
+  });
+
+  test('a Studio-built trip page has the Spain page’s structure, the trip’s own words, and the five locked questions with the host’s name', async () => {
+    const spain = await open({ at: '/trips/spanish-offseason' });
+    await spain.page.waitForSelector('.triptitle h1');
+    const skeleton = (page) => page.evaluate(() => { const m = document.querySelector('#main'); const pick = (sel) => [...m.querySelectorAll(sel)].length; const css = (sel, prop) => getComputedStyle(m.querySelector(sel))[prop];
+      return { order: [...m.querySelectorAll('.triptitle, .mosaic, .tripbody, .facts, .content-section, aside.sticky')].map((e) => e.className.replace('wrap ', '')), mosaicImgs: pick('.mosaic img'), sideImgs: pick('.mosaic .side img'), facts: pick('.facts > div'), questions: pick('details'), mosaicCols: css('.mosaic', 'gridTemplateColumns').split(' ').length, bodyCols: css('.tripbody', 'gridTemplateColumns').split(' ').length, sticky: css('aside.sticky', 'position'), h1: css('.triptitle h1', 'fontSize'), h2: css('.content-section h2', 'fontSize'), price: css('.price', 'fontSize'), dayCols: css('.day', 'gridTemplateColumns') }; });
+    const want = await skeleton(spain.page);
+    assert.equal(want.questions, 5);
+    const { page, errors } = await open({ at: '/trips/geneva' });
+    await page.waitForSelector('[data-trip-page] .triptitle h1');
+    assert.deepEqual(await skeleton(page), want, 'same sections, in the same order, laid out by the same CSS');
+    const text = await page.evaluate(() => { const q = (s) => document.querySelector(s).textContent; return { title: document.title, h1: q('.triptitle h1'), eyebrow: q('.triptitle .eyebrow'), sub: [...document.querySelectorAll('.triptitle p')].map((p) => p.textContent), host: q('.hostinline').replace(/\s+/g, ' '), hostHref: document.querySelector('.hostinline').getAttribute('href'), facts: [...document.querySelectorAll('.facts > div')].map((d) => d.textContent), h2: document.querySelector('.content-section h2').innerHTML, days: [...document.querySelectorAll('.day')].map((d) => d.textContent), price: q('.price'), priceLine: q('aside.sticky p.small'), questions: [...document.querySelectorAll('summary')].map((s) => s.textContent), canonical: document.querySelector('link[rel=canonical]').href }; });
+    assert.deepEqual(text, { title: 'Geneva in May — Courtside Travel Co.', h1: 'Geneva in May', eyebrow: 'A WEEK ON THE LAKE', sub: ['Lake Geneva · 6 nights', 'May 3 – 9, 2027'], host: 'Hosted by KatieMeet your host ↗', hostHref: '/hosts/katie', facts: ['6 nightsSunday to Saturday', 'Up to 10 guestsA small circle', 'Red clayFour mornings'], h2: 'Water, clay<br>and long lunches.', days: ['SUNArrive.Dinner by the water.', 'MONPlay.Clay in the morning.'], price: '$4,200', priceLine: '$4,200 per player for the tennis experience, paid to Courtside. Lodging and travel are booked separately through Fora, about $1,800 per guest.',
+      questions: ['Can I come on my own?', 'Can my partner come without playing?', 'How much time will we spend with Katie?', 'Is my place reserved when I send a request?', 'What are the payment and cancellation terms?'], canonical: 'https://courtsidetravel.co/trips/geneva' });
+    assert.equal(await page.$('[data-edit], [contenteditable]'), null, 'nothing is editable on the public page');
+    // the third answer ends with the link that opens the private-experience modal
+    await page.click('details:nth-of-type(3) summary');
+    assert.match(await page.textContent('details:nth-of-type(3) p'), /tailored to the preferences of the group.*Don’t see exactly what you want\? Curate a private experience here\.$/);
+    await page.click('details:nth-of-type(3) a');
+    await page.waitForSelector('dialog.pm[open]');
+    await page.fill('#pm-name', 'Cy'); await page.fill('#pm-email', 'cy@example.com'); await page.fill('#pm-where', 'The Alps');
+    await page.click('[data-form="1"] button');
+    await page.waitForSelector('.pm-step[data-step="2"]:not([hidden])');
+    assert.equal(inquiries[0].source, 'trip-faq');
+    await page.keyboard.press('Escape');
+    assert.deepEqual(errors, []);
+  });
+
+  test('“Request your place” on a Studio trip saves a request for that trip; with no host the third question says “the tennis pro”', async () => {
+    const { page, db } = await open({ at: '/trips/geneva', host: null });
+    await page.waitForSelector('[data-trip-page] .triptitle h1');
+    assert.equal(await page.$('.hostinline'), null);
+    assert.equal(await page.textContent('details:nth-of-type(3) summary'), 'How much time will we spend with the tennis pro?');
+    await page.click('[data-trip-request]');
+    await page.waitForSelector('dialog.trip-interest[open]');
+    assert.equal(await page.textContent('.ti-send'), 'Request your place');
+    await page.fill('#ti-name', 'Rae'); await page.fill('#ti-email', 'rae@example.com');
+    await page.click('.ti-send');
+    await page.waitForSelector('.ti-done:not([hidden])');
+    assert.deepEqual(db.interest, [{ trip_id: GENEVA.id, trip_title: 'Geneva in May', name: 'Rae', email: 'rae@example.com', kind: 'request' }]);
+    assert.match(await page.textContent('.ti-done'), /^Request received\./);
+  });
+
+  test('a slug with no live trip says so; the Spanish Offseason page and /trips are the same as ever', async () => {
+    const missing = await open({ at: '/trips/not-a-trip' });
+    await missing.page.waitForSelector('[data-trip-page] h1');
+    assert.equal(await missing.page.textContent('[data-trip-page] h1'), 'Not open yet.');
+    const teaser = await open({ at: '/trips/geneva', trips: [{ ...GENEVA, stage: 'in_progress' }] });
+    await teaser.page.waitForSelector('[data-trip-page] h1');
+    assert.equal(await teaser.page.textContent('[data-trip-page] h1'), 'Not open yet.', 'a trip that is not live has no public page');
+    const spain = await open({ at: '/trips/spanish-offseason' });
+    await spain.page.waitForSelector('.triptitle h1');
+    assert.equal(await spain.page.textContent('.triptitle h1'), 'The Spanish Offseason');
+    assert.equal(await spain.page.$('[data-trip-page]'), null);
+    assert.equal(await spain.page.getAttribute('aside.sticky a.btn', 'href'), '#/start', 'Spain keeps its own request flow');
+    assert.ok(!spain.db.calls.some((c) => c.includes('slug=eq.')), 'and asks Supabase nothing about its page');
+  });
+
+  test('a live Studio trip’s card on the homepage is a live card linking to its page', async () => {
+    const { page } = await open({ trips: [GENEVA, { ...GENEVA, id: '77777777-7777-4777-8777-777777777777', slug: 'lisbon', title: 'Lisbon', stage: 'in_progress', whole_card_link: false, badge: 'COMING SOON', cta_label: 'Keep me posted ↗', inquiry_url: '#/waitlist' }] });
+    await page.waitForSelector('[data-trips]:not([data-trips-pending]) [data-trip="geneva"]');
+    assert.deepEqual(await page.$$eval('[data-trips-row] > .card', (c) => c.map((x) => [x.getAttribute('data-trip'), x.getAttribute('data-kind')])), [['geneva', 'live'], ['private-trip', 'live'], ['lisbon', 'soon']]);
+    assert.equal(await page.getAttribute('[data-trip="geneva"] a', 'href'), '/trips/geneva');
+    await page.click('[data-trip="geneva"] h3');
+    await page.waitForSelector('[data-trip-page] .triptitle h1');
+    assert.equal(await page.textContent('.triptitle h1'), 'Geneva in May');
+  });
+});
