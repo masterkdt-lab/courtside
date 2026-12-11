@@ -22,12 +22,28 @@
     {
       "source": "/api/private-groups-reminders",
       "destination": "/api/lineup"
+    },
+    {
+      "source": "/api/private-inquiry",
+      "destination": "/api/studio"
+    },
+    {
+      "source": "/api/private-inquiry-followups",
+      "destination": "/api/studio"
+    },
+    {
+      "source": "/api/studio-notify",
+      "destination": "/api/studio"
     }
   ],
   "crons": [
     {
       "path": "/api/private-groups-reminders",
       "schedule": "0 17 * * *"
+    },
+    {
+      "path": "/api/private-inquiry-followups",
+      "schedule": "30 17 * * *"
     }
   ]
 }

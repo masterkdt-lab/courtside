@@ -1,0 +1,186 @@
+// api/studio.js — Courtside Studio's server routes (IMPLEMENTATION_PLAN.md section 14). One function, three
+// addresses (vercel.json rewrites; this is the project's twelfth function, the Hobby limit):
+//
+//   POST /api/private-inquiry            the two-step private-experience modal
+//     { step: 1, firstName, email, destination, source, website }        → 200 { ok, id, token }
+//     { step: 2, id, token, timing, groupSize, committed, note }         → 200 { ok, tier }
+//     Step 1 saves the row at once (completion_status 'partial'). Step 2 completes it; the database sets the
+//     intent tier; then the team email and the guest's confirmation are sent. 400 { errors } · 429 · 500.
+//   GET  /api/private-inquiry-followups  the daily job (Authorization: Bearer CRON_SECRET, as the other cron):
+//     sends the 48-hour note to finished inquiries still marked New, once each → 200 { ok, due, sent }
+//   POST /api/studio-notify              { event: 'created' | 'live', tripId } with the admin's own sign-in
+//     (Authorization: Bearer <Supabase session>): emails the team the milestone → 200 { ok }
+//
+// Everything is stored in Supabase through database functions that check their own caller (supabase/migrations);
+// this file holds no database secret. It does not read or write the Google Sheet, and it changes nothing about
+// the existing routes: it only uses the existing mailer (lib/email.js) to send.
+
+import { sendEmail } from '../lib/email.js';
+import { privateInquiryFollowup, privateInquiryGuest, privateInquiryTeam, tripMilestone } from '../lib/email-studio.js';
+import { getSecret } from '../lib/env.js';
+import { json, readJson } from '../lib/http.js';
+import { clientIp, ipHash } from '../lib/ids.js';
+import { check } from '../lib/ratelimit.js';
+import { SITE, SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from '../lib/studio-config.js';
+
+export const INQUIRY_LIMIT = Object.freeze({ limit: 12, windowMs: 10 * 60 * 1000 });
+export const NOTIFY_LIMIT = Object.freeze({ limit: 30, windowMs: 10 * 60 * 1000 });
+export const TIMINGS = Object.freeze(['Spring 2027', 'Summer 2027', 'Fall 2027', 'Flexible']);
+export const GROUP_SIZES = Object.freeze(['4–6', '7–10', '11+']);
+export const COMMITTED = Object.freeze(['Just me so far', '2–3 committed', '4+ locked in']);
+const EMAIL = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>.]{2,}$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const text = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+
+// Tests replace the network (Supabase) here; the mailer already logs instead of sending in tests.
+let fetchImpl = (...args) => fetch(...args);
+export function _setFetch(fn) { fetchImpl = fn || ((...args) => fetch(...args)); }
+
+// One call to Supabase's REST API. bearer: a signed-in user's token; without it the public key (a visitor).
+async function supabase(pathname, { method = 'GET', body, bearer } = {}) {
+  const res = await fetchImpl(`${SUPABASE_URL}${pathname}`, {
+    method,
+    headers: { apikey: SUPABASE_PUBLISHABLE_KEY, authorization: `Bearer ${bearer || SUPABASE_PUBLISHABLE_KEY}`, 'content-type': 'application/json', accept: 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  let data = null;
+  try { data = await res.json(); } catch { data = null; }
+  return { ok: res.ok, status: res.status, data };
+}
+const rpc = (name, args, bearer) => supabase(`/rest/v1/rpc/${name}`, { method: 'POST', body: args, bearer });
+
+export function validateStep1(body) {
+  const value = { firstName: text(body.firstName, 80), email: text(body.email, 254).toLowerCase(), destination: text(body.destination, 160), source: text(body.source, 80) };
+  const errors = {};
+  if (!value.firstName || /[<>]/.test(value.firstName)) errors.firstName = 'Add your first name.';
+  if (!EMAIL.test(value.email)) errors.email = 'Check your email address.';
+  if (!value.destination) errors.destination = 'Tell us where you’re thinking, even roughly.';
+  return { value, errors };
+}
+export function validateStep2(body) {
+  const value = { id: text(body.id, 40), token: text(body.token, 40), timing: text(body.timing, 40), groupSize: text(body.groupSize, 40), committed: text(body.committed, 40), note: text(body.note, 300) };
+  const errors = {};
+  if (!UUID.test(value.id) || !UUID.test(value.token)) errors.form = 'This form has expired. Please start again.';
+  if (!TIMINGS.includes(value.timing)) errors.timing = 'Choose a rough timing.';
+  if (!GROUP_SIZES.includes(value.groupSize)) errors.groupSize = 'Choose a group size.';
+  if (!COMMITTED.includes(value.committed)) errors.committed = 'Choose how many are ready.';
+  return { value, errors };
+}
+
+async function privateInquiry(request) {
+  const hash = await ipHash(clientIp(request), getSecret());
+  if (!check('private-inquiry', hash, INQUIRY_LIMIT).allowed) return json(429, { ok: false, reason: 'rate_limited' });
+  const body = await readJson(request);
+  if (!body || typeof body !== 'object') return json(400, { ok: false, errors: { form: 'Send the request as JSON.' } });
+  const fakeIds = () => ({ id: crypto.randomUUID(), token: crypto.randomUUID() });
+
+  if (Number(body.step) === 1) {
+    // A bot that fills the hidden field is answered as if it worked; nothing is stored.
+    if (typeof body.website !== 'string' ? body.website !== undefined : body.website !== '') return json(200, { ok: true, ...fakeIds() });
+    const { value, errors } = validateStep1(body);
+    if (Object.keys(errors).length) return json(400, { ok: false, errors });
+    const r = await rpc('private_inquiry_start', { p_first_name: value.firstName, p_email: value.email, p_destination: value.destination, p_source: value.source });
+    if (!r.ok || !r.data?.id) { console.error('[api/studio] private_inquiry_start', r.status, r.data?.message || ''); return json(500, { ok: false, reason: 'server_error' }); }
+    return json(200, { ok: true, id: r.data.id, token: r.data.token });
+  }
+
+  if (Number(body.step) === 2) {
+    const { value, errors } = validateStep2(body);
+    if (Object.keys(errors).length) return json(400, { ok: false, errors });
+    const r = await rpc('private_inquiry_complete', { p_id: value.id, p_token: value.token, p_timing: value.timing, p_group_size: value.groupSize, p_committed: value.committed, p_note: value.note });
+    if (!r.ok || !r.data?.id) {
+      // A row that does not exist, a wrong token, or one already completed: the same answer for all three.
+      if (r.status === 400 || r.status === 401 || r.status === 403 || r.status === 404) return json(409, { ok: false, reason: 'not_open', errors: { form: 'This form has expired. Please start again.' } });
+      console.error('[api/studio] private_inquiry_complete', r.status, r.data?.message || '');
+      return json(500, { ok: false, reason: 'server_error' });
+    }
+    const row = r.data;
+    // The inquiry is saved whatever happens to the emails; sendEmail never throws.
+    const [team, guest] = await Promise.all([sendEmail(privateInquiryTeam(row)), sendEmail(privateInquiryGuest(row))]);
+    if (!team.ok || !guest.ok) console.error('[api/studio] inquiry emails', { team: team.ok, guest: guest.ok });
+    return json(200, { ok: true, tier: row.intent_tier });
+  }
+  return json(400, { ok: false, errors: { form: 'Unknown step.' } });
+}
+
+// The daily job. Without STUDIO_SERVER_TOKEN (set once in Vercel) it reports that and does nothing.
+async function followups(request) {
+  const secret = String(process.env.CRON_SECRET ?? '').trim();
+  if (!secret || request.headers.get('authorization') !== `Bearer ${secret}`) return json(401, { ok: false, reason: 'unauthorized' });
+  const token = String(process.env.STUDIO_SERVER_TOKEN ?? '').trim();
+  if (!token) return json(200, { ok: false, reason: 'not_configured', due: 0, sent: 0 });
+  const due = await rpc('private_followups_due', { p_token: token });
+  if (!due.ok || !Array.isArray(due.data)) { console.error('[api/studio] followups_due', due.status); return json(500, { ok: false, reason: 'server_error' }); }
+  let sent = 0;
+  for (const row of due.data) {
+    // Mark first, then send: if the mark fails the note is not sent, so nobody can be written to twice.
+    const marked = await rpc('private_followup_sent', { p_token: token, p_id: row.id });
+    if (!marked.ok || marked.data !== true) continue;
+    const r = await sendEmail(privateInquiryFollowup(row));
+    if (r.ok) sent += 1; else console.error('[api/studio] followup email failed', row.id);
+  }
+  return json(200, { ok: true, due: due.data.length, sent });
+}
+
+export const CHECKLIST = Object.freeze(['Hero photo', 'Price', 'Host', 'Dates', 'Fora link']);
+
+// The milestone emails. The caller must be a signed-in admin: the database is asked, with the caller's own token.
+async function notify(request) {
+  const hash = await ipHash(clientIp(request), getSecret());
+  if (!check('studio-notify', hash, NOTIFY_LIMIT).allowed) return json(429, { ok: false, reason: 'rate_limited' });
+  const bearer = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '').trim();
+  if (!bearer || bearer === SUPABASE_PUBLISHABLE_KEY) return json(401, { ok: false, reason: 'unauthorized' });
+  const admin = await rpc('is_admin', {}, bearer);
+  if (!admin.ok) return json(401, { ok: false, reason: 'unauthorized' });
+  if (admin.data !== true) return json(403, { ok: false, reason: 'forbidden' });
+  const body = await readJson(request);
+  const event = body?.event;
+  const tripId = text(body?.tripId, 40);
+  if (!['created', 'live'].includes(event) || !UUID.test(tripId)) return json(400, { ok: false, errors: { form: 'Unknown event or trip.' } });
+  // Read as the admin, so the facts in the email are the database's, not the browser's.
+  const [trip, internal, draft, user] = await Promise.all([
+    supabase(`/rest/v1/trips?id=eq.${tripId}&select=id,slug,title,location,stage,page_kind,dates_text,price_per_player,image_url,host:hosts(name)`, { bearer }),
+    supabase(`/rest/v1/trip_internal?trip_id=eq.${tripId}&select=fora_url`, { bearer }),
+    supabase(`/rest/v1/trip_page_drafts?trip_id=eq.${tripId}&select=content`, { bearer }),
+    supabase('/auth/v1/user', { bearer }),
+  ]);
+  const t = Array.isArray(trip.data) ? trip.data[0] : null;
+  if (!t) return json(404, { ok: false, reason: 'not_found' });
+  if (event === 'live' && t.stage !== 'live') return json(409, { ok: false, reason: 'not_live' });
+  const hero = draft.data?.[0]?.content?.photos?.[0]?.url || (t.page_kind === 'custom' ? t.image_url : '');
+  const done = [!!hero, t.price_per_player != null, !!t.host?.name, !!String(t.dates_text || '').trim(), !!internal.data?.[0]?.fora_url];
+  const mail = tripMilestone({
+    event, by: user.data?.email || '',
+    trip: { ...t, host_name: t.host?.name || '' },
+    checklist: CHECKLIST.map((label, i) => ({ label, done: done[i] })),
+    link: event === 'live' ? `${SITE}/trips/${t.slug}` : `${SITE}/admin/trips/${t.slug}`,
+  });
+  const r = await sendEmail(mail);
+  return r.ok ? json(200, { ok: true }) : json(502, { ok: false, reason: 'email_failed' });
+}
+
+function pathOf(request) {
+  try { return new URL(request.url).pathname.replace(/\/+$/, ''); } catch { return ''; }
+}
+const notAllowed = (allow) => new Response(JSON.stringify({ ok: false, reason: 'method_not_allowed' }), { status: 405, headers: { 'content-type': 'application/json; charset=utf-8', allow } });
+
+export async function POST(request) {
+  try {
+    const p = pathOf(request);
+    if (p === '/api/private-inquiry') return await privateInquiry(request);
+    if (p === '/api/studio-notify') return await notify(request);
+    return notAllowed('GET');
+  } catch (err) {
+    console.error('[api/studio]', err);
+    return json(500, { ok: false, reason: 'server_error' });
+  }
+}
+export async function GET(request) {
+  try {
+    if (pathOf(request) === '/api/private-inquiry-followups') return await followups(request);
+    return notAllowed('POST');
+  } catch (err) {
+    console.error('[api/studio]', err);
+    return json(500, { ok: false, reason: 'server_error' });
+  }
+}
