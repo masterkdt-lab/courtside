@@ -21,8 +21,29 @@
   // Character limits the editor shows and the page respects (headlines stay short).
   var LIMITS = { eyebrow: 40, title: 60, subline: 70, dateline: 90, 'stat.strong': 28, 'stat.text': 44, 'experience.heading': 70, 'experience.paragraph': 420, 'rhythm.heading': 50, 'day.label': 12, 'day.title': 60, 'day.text': 110, 'pricing.eyebrow': 34, 'pricing.tagline': 80, 'pricing.notice': 160 };
 
+  // Trips whose request flow is wired to the Google Sheet and the automated emails (today: the Spanish Offseason).
+  // Their "Request your place" button keeps its own address, and Studio warns before the connected fields change.
+  var WIRED = { 'spanish-offseason': { requestHref: '#/start' } };
+  // The hand-built Spanish Offseason page (public/pages.js trip()), word for word, as page content: what Studio
+  // shows for it until someone edits it.
+  var PRESETS = { 'spanish-offseason': {
+    eyebrow: 'TRAVEL WITH KATIE', subline: 'Costa Blanca, Spain · Six nights', dateline: 'Soft launch · January 10 – March 6, 2027. Weeks are forming.',
+    photos: [{ url: '/assets/hero.webp', alt: 'A tennis player serving on a sunlit clay court' }, { url: '/assets/katie.jpg', alt: 'Katie on a clay court in Spain' }, { url: '/assets/spain.jpg', alt: 'Alicante castle and the Mediterranean' }],
+    stats: [{ strong: '6 nights', text: 'Sunday to Saturday' }, { strong: '4–12 players', text: 'Private groups' }, { strong: 'Your kind of tennis', text: 'Time to play. Room to breathe.' }],
+    experience: { heading: 'A place she knows.\nA week you’ll remember.', paragraphs: ['Join Katie on Spain’s Costa Blanca. Play at Club de Tenis Almoradí, settle into La Finca Resort and make time for the coast, good food and each other.', 'Katie enjoys the week with you. Courtside handles the planning and coordination, so everyone can be present.'] },
+    rhythm: { heading: 'Your Sunday–Saturday rhythm.', days: [
+      { label: 'SUNDAY', title: 'Arrive, exhale, meet the table.', text: 'Settle in and join the group for a welcome dinner.' },
+      { label: 'MON–TUE', title: 'Clay mornings. Open afternoons.', text: 'Tennis with Katie, then the coast or your own pace.' },
+      { label: 'WED', title: 'A little less scheduled.', text: 'Golf, spa, exploring or absolutely nothing.' },
+      { label: 'THU–FRI', title: 'A few more hits. One great last dinner.', text: 'More tennis, shared moments and a relaxed finale.' },
+      { label: 'SATURDAY', title: 'Until next time.', text: 'Breakfast and departure.' },
+    ] },
+    pricing: { eyebrow: 'YOUR WEEK IN SPAIN', tagline: 'Come with your people.\nOr meet them here.', notice: 'Final package, occupancy, extras and availability are confirmed in your personal proposal.' },
+  } };
+
   function defaults(trip) {
     trip = trip || {};
+    if (PRESETS[trip.slug]) return JSON.parse(JSON.stringify(PRESETS[trip.slug]));
     var where = place(trip) || 'your destination';
     var nights = trip.nights || 6;
     return {
@@ -118,7 +139,7 @@
       '<aside class="sticky"><div class="eyebrow"' + e('pricing.eyebrow', 'pricing.eyebrow') + '>' + esc(c.pricing.eyebrow) + '</div>' +
       (price ? '<div><span class="price">' + price + '</span><span class="small muted"> per player</span></div>' : '<div><span class="price">On request</span></div>') +
       '<p class="small muted">' + esc(priceLine) + '</p><div class="divider"></div><p style="margin:0;font-size:14px"' + e('pricing.tagline', 'pricing.tagline', true) + '>' + br(c.pricing.tagline) + '</p>' +
-      '<a class="btn full" href="mailto:team@courtsidetravel.co" data-trip-request style="margin-top:22px">Request your place ↗</a><p class="small muted" style="text-align:center">A conversation starts here. No payment.</p><div class="divider"></div>' +
+      (WIRED[trip.slug] ? '<a class="btn full" href="' + WIRED[trip.slug].requestHref + '" style="margin-top:22px">Request your place ↗</a>' : '<a class="btn full" href="mailto:team@courtsidetravel.co" data-trip-request style="margin-top:22px">Request your place ↗</a>') + '<p class="small muted" style="text-align:center">A conversation starts here. No payment.</p><div class="divider"></div>' +
       '<div class="notice"' + e('pricing.notice', 'pricing.notice', true) + '>' + br(c.pricing.notice) + '</div><a class="back full" style="display:block;text-align:center" href="mailto:team@courtsidetravel.co">Have a question? Email Courtside ↗</a></aside></section>';
   }
 
@@ -133,11 +154,11 @@
       .then(function (res) { if (!res.ok) throw new Error('trip ' + res.status); return res.json(); })
       .then(function (rows) {
         var t = Array.isArray(rows) ? rows[0] : null;
-        if (!t || t.page_kind !== 'template') return null;
+        if (!t) return null; // (a hand-built page is returned too: its published content, if any, replaces the hand-built copy)
         var page = Array.isArray(t.page) ? t.page[0] : t.page;
         return { trip: t, content: page ? page.content : null, host: Array.isArray(t.host) ? t.host[0] : t.host };
       });
   }
 
-  window.courtsideTripPage = { render: render, defaults: defaults, merge: merge, faq: faq, load: load, LIMITS: LIMITS };
+  window.courtsideTripPage = { render: render, defaults: defaults, merge: merge, faq: faq, load: load, LIMITS: LIMITS, WIRED: WIRED };
 })();

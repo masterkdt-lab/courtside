@@ -24,9 +24,17 @@
 
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function host() { for (var i = 0; i < S.hosts.length; i++) if (S.hosts[i].id === S.trip.host_ref) return S.hosts[i]; return null; }
-  function custom() { return S.trip.page_kind === 'custom'; }
+  // A wired trip (the Spanish Offseason) is edited like any other, but a few of its fields are connected to the
+  // Google Sheet and the automated emails. Before the first edit of one of those, courtsideGuard asks.
+  var Guard = window.courtsideGuard;
+  var unlocked = {};
+  function wired() { return Guard.isWired(S.trip); }
+  var WIRED_EDITS = { '@title': 'title', dateline: 'dates' };          // on the page
+  var WIRED_OPS = { dates_text: 'dates', host_ref: 'host' };            // in Ops & Roster
+  function needsGuard(key) { return !!key && wired() && !unlocked[key]; }
+  function askGuard(key) { return Guard.confirm(Guard.FIELDS[key]).then(function (ok) { if (ok) unlocked[key] = true; return ok; }); }
   function checklist() {
-    var hero = custom() ? !!S.trip.image_url : !!(S.draft.photos[0] && S.draft.photos[0].url);
+    var hero = !!(S.draft.photos[0] && S.draft.photos[0].url);
     return [hero, S.trip.price_per_player != null, !!S.trip.host_ref, !!String(S.trip.dates_text || '').trim(), /^https:\/\/\S+$/.test(String(S.internal.fora_url || ''))];
   }
 
@@ -42,7 +50,7 @@
     dirty = { draft: false, trip: {}, internal: null };
     pill('Saving…', 'saving');
     var jobs = [];
-    if (work.draft && !custom()) jobs.push(client.from('trip_page_drafts').upsert({ trip_id: S.trip.id, content: S.draft }).then(function (r) { if (r.error) throw r.error; }));
+    if (work.draft) jobs.push(client.from('trip_page_drafts').upsert({ trip_id: S.trip.id, content: S.draft }).then(function (r) { if (r.error) throw r.error; }));
     if (Object.keys(work.trip).length) jobs.push(client.from('trips').update(work.trip).eq('id', S.trip.id).select('id,badge,footer_note,cta_label,inquiry_url,whole_card_link,stage').single().then(function (r) { if (r.error) throw r.error; Object.assign(S.trip, r.data); }));
     if (work.internal) jobs.push(client.from('trip_internal').upsert({ trip_id: S.trip.id, fora_url: S.internal.fora_url || null, ops_notes: S.internal.ops_notes || null }).then(function (r) { if (r.error) throw r.error; }));
     saving = Promise.all(jobs).then(function () {
@@ -75,7 +83,7 @@
     });
   }
   function publish() { // copy the draft to the page visitors read (and make sure the draft itself is stored)
-    if (!custom()) dirty.draft = true;
+    dirty.draft = true;
     return flush().then(function (ok) {
       if (!ok) return false;
       return client.from('trip_pages').upsert({ trip_id: S.trip.id, content: S.draft }).then(function (r) { if (r.error) throw r.error; S.hadPublished = true; return true; });
@@ -93,10 +101,6 @@
   }
   function renderPage() {
     var main = $('main');
-    if (custom()) {
-      main.innerHTML = '<div class="st-note"><div class="eyebrow">HAND-BUILT PAGE</div><h1 style="font-size:40px">' + esc(S.trip.title) + '</h1><p>This trip’s page was built by hand and is not edited here. Its card, price, dates, host and stage are in Ops &amp; Roster.</p><p><a class="st-link" href="/trips/' + esc(S.trip.slug) + '" target="_blank" rel="noopener">Open the page ↗</a></p></div>';
-      return;
-    }
     var y = window.scrollY;
     main.innerHTML = TP.render(S.trip, S.draft, host(), { edit: true });
     var nodes = main.querySelectorAll('[data-edit]');
@@ -106,6 +110,7 @@
       nodes[i].setAttribute('spellcheck', 'true');
       nodes[i].setAttribute('role', 'textbox');
       nodes[i].setAttribute('aria-label', 'Edit: ' + nodes[i].getAttribute('data-edit').replace(/[.@]/g, ' ').trim());
+      if (wired() && WIRED_EDITS[nodes[i].getAttribute('data-edit')]) { nodes[i].setAttribute('data-wired', ''); nodes[i].title = 'Connected to the Google Sheet and the emails'; }
     }
     window.scrollTo(0, y);
   }
@@ -130,6 +135,14 @@
   }
   function wirePage() {
     var main = $('main');
+    // A connected field asks before its first change; "Go back" leaves the words exactly as they were.
+    main.addEventListener('beforeinput', function (e) {
+      var el = e.target.closest && e.target.closest('[data-edit]');
+      var key = el ? WIRED_EDITS[el.getAttribute('data-edit')] : '';
+      if (!needsGuard(key)) return;
+      e.preventDefault();
+      askGuard(key).then(function (ok) { if (ok) { el.focus(); caretToEnd(el); } else el.blur(); });
+    });
     main.addEventListener('input', function (e) {
       var el = e.target.closest && e.target.closest('[data-edit]');
       if (!el) return;
@@ -189,18 +202,18 @@
       '<div class="st-card"><h2>The offer</h2><p class="cc-sub">These fill the price card and the facts on the trip page.</p><div class="st-fields">' +
         '<div><label for="op-price">Price per player <small>USD</small></label><input id="op-price" name="price_per_player" inputmode="numeric" value="' + esc(num(t.price_per_player)) + '"></div>' +
         '<div><label for="op-fora">Fora estimate <small>per guest, USD</small></label><input id="op-fora" name="fora_estimate" inputmode="numeric" value="' + esc(num(t.fora_estimate)) + '"></div>' +
-        '<div><label for="op-dates">Dates</label><input id="op-dates" name="dates_text" maxlength="80" placeholder="May 3 – 9, 2027" value="' + esc(t.dates_text || '') + '"></div>' +
+        '<div><label for="op-dates">Dates' + (wired() ? ' <small class="st-wired">connected to the Sheet and emails</small>' : '') + '</label><input id="op-dates" name="dates_text" maxlength="80" placeholder="May 3 – 9, 2027" value="' + esc(t.dates_text || '') + '"></div>' +
         '<div><label for="op-nights">Nights</label><input id="op-nights" name="nights" inputmode="numeric" value="' + esc(num(t.nights)) + '"></div>' +
         '<div><label for="op-guests">Max guests</label><input id="op-guests" name="max_guests" inputmode="numeric" value="' + esc(num(t.max_guests)) + '"></div>' +
         '<div class="wide"><label for="op-foraurl">Fora booking link <small>internal · never shown on the site</small></label><input id="op-foraurl" name="fora_url" type="url" maxlength="500" placeholder="https://…" value="' + esc(S.internal.fora_url || '') + '"></div>' +
         '<div class="wide"><label for="op-notes">Internal notes <small>never shown on the site</small></label><textarea id="op-notes" name="ops_notes" rows="3" maxlength="4000">' + esc(S.internal.ops_notes || '') + '</textarea></div>' +
       '</div></div>' +
       '<div class="st-card"><h2>Assigned host</h2><p class="cc-sub">Choosing a pro fills in their badge on the card, their photo on the page and their name in the questions.</p>' +
-        '<label for="op-host">Host</label><select id="op-host" name="host_ref"><option value="">No host yet</option>' + S.hosts.map(function (x) { return '<option value="' + esc(x.id) + '"' + (x.id === t.host_ref ? ' selected' : '') + '>' + esc(x.name) + '</option>'; }).join('') + '</select>' +
+        '<label for="op-host">Host' + (wired() ? ' <small class="st-wired">connected to the Sheet and emails</small>' : '') + '</label><select id="op-host" name="host_ref"><option value="">No host yet</option>' + S.hosts.map(function (x) { return '<option value="' + esc(x.id) + '"' + (x.id === t.host_ref ? ' selected' : '') + '>' + esc(x.name) + '</option>'; }).join('') + '</select>' +
         (h ? '<div class="st-host">' + (h.headshot_url ? '<img src="' + esc(h.headshot_url) + '" alt="">' : '') + '<span>Badge: <strong>' + esc(h.badge_text || 'NOW BOOKING') + '</strong><br>Question 3 reads “How much time will we spend with ' + esc(h.first_name) + '?”</span></div>' : '<div class="st-host"><span>Question 3 reads “How much time will we spend with the tennis pro?”</span></div>') +
       '</div>' +
       '</div>' +
-      '<div><div class="st-card" data-gate><h2>Launch Gate</h2><p class="cc-sub">A trip can go Live only when all five are in place.</p>' +
+      '<div><div class="st-card" data-gate><h2>Launch Gate</h2><p class="cc-sub">A trip can go Live only when all five are in place.' + (wired() ? ' <span class="st-wired">This trip’s stage is connected to the Sheet and emails.</span>' : '') + '</p>' +
         '<ul class="st-check">' + CHECKLIST.map(function (label, i) { return '<li class="' + (checks[i] ? 'on' : '') + '" data-check="' + label + '"><i>' + (checks[i] ? '✓' : '') + '</i>' + label + '</li>'; }).join('') + '</ul>' +
         '<div class="st-stages" role="group" aria-label="Stage">' + STAGES.map(function (s) { var blocked = s[0] === 'live' && !ready && t.stage !== 'live'; return '<button type="button" data-stage="' + s[0] + '" aria-pressed="' + (t.stage === s[0]) + '"' + (blocked ? ' disabled title="Complete the checklist first"' : '') + '>' + s[1] + '</button>'; }).join('') + '</div>' +
         '<p class="st-gate-msg" role="status">' + (t.stage === 'live' ? 'Live at /trips/' + esc(t.slug) + '.' : ready ? 'Ready to go live.' : 'Not ready: ' + CHECKLIST.filter(function (l, i) { return !checks[i]; }).join(', ') + '.') + '</p>' +
@@ -250,9 +263,23 @@
   function wireOps() {
     var panel = document.querySelector('[data-panel="ops"]');
     function intOrNull(v) { v = String(v).replace(/[^0-9]/g, ''); return v === '' ? null : Number(v); }
+    panel.addEventListener('beforeinput', function (e) {
+      var key = WIRED_OPS[e.target.name];
+      if (e.target.tagName === 'SELECT' || !needsGuard(key)) return;
+      e.preventDefault();
+      var el = e.target;
+      askGuard(key).then(function (ok) { if (ok) el.focus(); else el.blur(); });
+    });
     panel.addEventListener('input', function (e) {
       var n = e.target.name, v = e.target.value;
       if (!n) return;
+      // The host of a wired trip: put the old choice back, ask, and only then apply the new one.
+      if (n === 'host_ref' && needsGuard('host')) {
+        var select = e.target, wanted = v;
+        select.value = S.trip.host_ref || '';
+        askGuard('host').then(function (ok) { if (!ok) return; select.value = wanted; select.dispatchEvent(new Event('input', { bubbles: true })); select.dispatchEvent(new Event('change', { bubbles: true })); });
+        return;
+      }
       if (n === 'fora_url' || n === 'ops_notes') { S.internal[n] = v.trim(); dirty.internal = true; }
       else if (n === 'dates_text') { S.trip[n] = v.trim(); dirty.trip[n] = v.trim(); }
       else if (n === 'host_ref') { S.trip.host_ref = v || null; dirty.trip.host_ref = v || null; }
@@ -285,10 +312,11 @@
   function gateMsg(text, error) { var m = document.querySelector('.st-gate-msg'); if (m) { m.textContent = text; m.className = 'st-gate-msg' + (error ? ' error' : ''); } }
   function setStage(next) {
     if (next === S.trip.stage) return;
+    if (needsGuard('stage')) { askGuard('stage').then(function (ok) { if (ok) setStage(next); }); return; }
     var goingLive = next === 'live';
     if (goingLive && !checklist().every(Boolean)) { gateMsg('Complete the checklist first.', true); return; }
     gateMsg(goingLive ? 'Publishing…' : 'Saving…');
-    var before = goingLive && !custom() ? publish() : flush();
+    var before = goingLive ? publish() : flush();
     before.then(function (ok) {
       if (!ok) throw new Error('not saved');
       return client.from('trips').update({ stage: next }).eq('id', S.trip.id).select('id,stage,badge,footer_note,cta_label,inquiry_url,whole_card_link').single();
@@ -307,9 +335,8 @@
     var st = $('st-stage');
     st.hidden = false; st.textContent = (STAGES.filter(function (s) { return s[0] === S.trip.stage; })[0] || STAGES[0])[1]; st.className = 'st-stage' + (S.trip.stage === 'live' ? ' live' : '');
     var live = S.trip.stage === 'live';
-    $('st-publish').hidden = !(live && !custom());
+    $('st-publish').hidden = !live;
     $('st-view').hidden = !live; $('st-view').href = '/trips/' + S.trip.slug;
-    $('st-save').hidden = custom() && false;
   }
   function showTab(name) {
     [].forEach.call(document.querySelectorAll('.st-tabs [data-tab]'), function (b) { b.setAttribute('aria-selected', String(b.getAttribute('data-tab') === name)); });

@@ -78,6 +78,14 @@ body.cms-edit .card:hover .cms-tools,body.cms-edit .card:focus-within .cms-tools
 .cms-confirm{width:min(440px,calc(100vw - 28px))}
 .cms-confirm .cms-body{padding:22px 24px 6px}
 .cms-confirm .cms-body p{margin:0 0 8px;font-size:14px;color:var(--muted)}
+.cms-guard{width:min(500px,calc(100vw - 28px))}
+.cms-guard .cms-body .eyebrow{color:#a45b3c;margin-bottom:10px}
+.cms-guard .cms-body p{color:var(--ink)}
+.cms-guard .cms-body p+p{color:var(--muted)}
+.cms-guard .cms-foot{justify-content:space-between}
+.cms-guard .cms-guard-back{background:var(--green);border-color:var(--green);color:#fff;min-width:130px}
+.cms-guard .cms-guard-go{min-width:190px;transition:opacity .2s}
+.cms-guard .cms-guard-go.is-waiting{opacity:.5;cursor:wait}
 .cms-confirm .cms-body strong{display:block;font-family:'Playfair Display',Georgia,serif;font-weight:400;font-size:23px;line-height:1.25;color:var(--ink);margin-bottom:8px}
 @media(max-width:800px){
   .cms-cols{display:flex;flex-direction:column;overflow:auto}

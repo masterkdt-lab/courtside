@@ -79,6 +79,9 @@
 .st [data-edit]:hover{outline-color:#b9b5a8}
 .st [data-edit]:focus{outline:1.5px solid var(--green);background:#fffdf8}
 .st [data-edit]:empty::before{content:'Add text';color:#b9b5a8}
+/* A field connected to the Google Sheet and the emails: the same quiet outline, in terracotta. */
+.st [data-edit][data-wired]:hover{outline-color:#a45b3c}
+.st [data-edit][data-wired]:focus{outline-color:#a45b3c}
 .st .tp-daytext{display:inline}
 .st-counter{position:fixed;z-index:60;font:500 11px 'DM Sans',sans-serif;padding:3px 8px;border-radius:999px;background:#302c24;color:#fff;opacity:.82;pointer-events:none;white-space:nowrap}
 .st-counter.near{background:#a45b3c;opacity:1}
@@ -104,6 +107,7 @@
 .st-ops label{display:block;font-size:12px;font-weight:500;margin:16px 0 6px}
 .st-ops label small{font-weight:400;color:var(--muted)}
 .st-ops input,.st-ops select,.st-ops textarea{display:block;width:100%;font:inherit;font-size:15px;padding:10px 12px;border:1px solid var(--line);border-radius:3px;background:#fff;color:var(--ink)}
+.st-wired{color:#a45b3c!important;font-weight:500}
 .st-host{display:flex;align-items:center;gap:12px;margin-top:12px;font-size:13px;color:var(--muted)}
 .st-host img{width:40px;height:40px;border-radius:50%;object-fit:cover}
 .st-check{list-style:none;margin:14px 0 0;padding:0}

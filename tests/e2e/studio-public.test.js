@@ -338,10 +338,42 @@ describe('Courtside Studio, the public side', { skip: playwright ? false : 'play
     assert.equal(await teaser.page.textContent('[data-trip-page] h1'), 'Not open yet.', 'a trip that is not live has no public page');
     const spain = await open({ at: '/trips/spanish-offseason' });
     await spain.page.waitForSelector('.triptitle h1');
+    await spain.page.waitForFunction(() => true);
     assert.equal(await spain.page.textContent('.triptitle h1'), 'The Spanish Offseason');
-    assert.equal(await spain.page.$('[data-trip-page]'), null);
     assert.equal(await spain.page.getAttribute('aside.sticky a.btn', 'href'), '#/start', 'Spain keeps its own request flow');
-    assert.ok(!spain.db.calls.some((c) => c.includes('slug=eq.')), 'and asks Supabase nothing about its page');
+  });
+
+  test('the live Spanish Offseason page: hand-built until edits are published from Studio; then the published copy, still on its own Sheet-backed request flow', async () => {
+    const SPAIN = { id: '11111111-1111-4111-8111-111111111111', slug: 'spanish-offseason', title: 'The Spanish Offseason', location: 'COSTA BLANCA, SPAIN', image_url: '/assets/katie.jpg', stage: 'live', page_kind: 'custom', status: 'published', dates_text: 'January 10 – March 6, 2027', nights: 6, price_per_player: 3750, fora_estimate: 1500, display_order: 10, whole_card_link: true, badge: 'HOSTED BY KATIE', footer_note: 'Soft launch', cta_label: 'Explore the week ↗', inquiry_url: '/trips/spanish-offseason' };
+    const handBuilt = (pg) => pg.evaluate(() => ({ h2: document.querySelector('#main .content-section h2').innerHTML, p0: document.querySelector('#main .content-section p').textContent, price: document.querySelector('#main .price').textContent, request: document.querySelector('#main aside.sticky a.btn').getAttribute('href'), template: !!document.querySelector('#main [data-trip-page]'), days: document.querySelectorAll('#main .day').length, questions: document.querySelectorAll('#main details').length }));
+    // nothing published: the hand-built page, exactly as with the CMS off
+    const before = await open({ at: '/trips/spanish-offseason', trips: [SPAIN], page: null });
+    await before.page.waitForSelector('.triptitle h1');
+    await before.page.waitForFunction(() => window.courtsideTripPage !== undefined);
+    await before.page.waitForTimeout(300);
+    assert.ok(before.db.calls.some((c) => c.includes('slug=eq.spanish-offseason')), 'it asks whether a published copy exists');
+    assert.deepEqual(await handBuilt(before.page), { h2: 'A place she knows.<br>A week you’ll remember.', p0: 'Join Katie on Spain’s Costa Blanca. Play at Club de Tenis Almoradí, settle into La Finca Resort and make time for the coast, good food and each other.', price: '$3,500', request: '#/start', template: false, days: 5, questions: 5 });
+    assert.deepEqual(before.errors, []);
+    // published from Studio: the new words and price, the same structure, the same request link
+    const published = { ...PAGE, eyebrow: 'TRAVEL WITH KATIE', experience: { heading: 'A place she knows.\nA week you’ll remember.', paragraphs: ['Clay in the morning, the coast in the afternoon.', 'Katie enjoys the week with you.'] } };
+    const after = await open({ at: '/trips/spanish-offseason', trips: [SPAIN], page: published });
+    await after.page.waitForSelector('#main [data-trip-page="spanish-offseason"] .triptitle h1');
+    assert.deepEqual(await handBuilt(after.page), { h2: 'A place she knows.<br>A week you’ll remember.', p0: 'Clay in the morning, the coast in the afternoon.', price: '$3,750', request: '#/start', template: true, days: 2, questions: 5 });
+    assert.equal(await after.page.$('[data-trip-request]'), null, 'no Studio request modal on this page: its button goes to the Sheet-backed flow');
+    assert.equal(await after.page.textContent('.triptitle h1'), 'The Spanish Offseason');
+    await after.page.click('aside.sticky a.btn');
+    await after.page.waitForFunction(() => location.hash === '#/start' || /soft-request|start/.test(location.hash));
+    await after.page.waitForSelector('form.soft-form');
+    assert.equal(await after.page.textContent('.flow-main h1'), 'Request your place.', 'the existing Spain request form opens, unchanged');
+    assert.deepEqual(after.errors, []);
+    // Supabase unreachable: the hand-built page
+    const down = await open({ at: '/trips/spanish-offseason', trips: [SPAIN], page: published });
+    await down.page.route(`${FAKE}/**`, (route) => route.abort());
+    await down.page.evaluate(() => localStorage.clear());
+    await down.page.reload();
+    await down.page.waitForSelector('.triptitle h1');
+    await down.page.waitForTimeout(400);
+    assert.equal((await handBuilt(down.page)).template, false);
   });
 
   test('a live Studio trip’s card on the homepage is a live card linking to its page', async () => {

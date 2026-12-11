@@ -386,6 +386,7 @@ if(r.startsWith('attendee/')){go('attendee');return}
 const pages={'trip-page':tripPageView,'':home,'trips':()=>shell('Where tennis<br>takes you next.','THE COURTSIDE COLLECTION',courtsideTrips.grid(),'Start with Spain. More journeys coming soon.'),'spain':home,'soft-request':softRequest,'thanks':softThanks,'private-groups':privateGroups,'build-your-camp':privateGroupForm,'private-thanks':privateThanks,'trip':trip,'host':host,'about':about,'apply':apply,'application':application,'application-done':applicationDone,'start':start,'received':receipt,'group':groupPage,'find-group':findGroup,'join-group':()=>joinGroup(''),'attendee':attendeePage,'attendee-thanks':attendeeThanks,'preferences':preferences,'guest-invitation':preferences,'planning-saved':planningSaved,'proposal':proposal,'payment':payment,'trip-home':tripHome,'arrival':arrival,'help':helpPage,'host-desk':hostDesk,'operations':operations,'invite':invite,'invite-unavailable':unavailableInvite,'waitlist':waitlist,'waitlist-done':waitlistDone,'match-home':matchHome,'guide':guide};
 let view;if(r.startsWith('request/'))view=requestPage();else if(r.startsWith('join/'))view=openLink(r.slice(5));else if(r.startsWith('join-group/'))view=joinGroup(r.slice(11));else if(r.startsWith('help/new/'))view=newRequest(r.split('/')[2]);else if(r.startsWith('operations/request/'))view=teamRequestDetail(r.split('/')[2]);else if(r.startsWith('help/'))view=requestDetail(r.split('/')[1]);else view=(pages[r]||(demoOn()?guide:home))();$('#main').innerHTML=`<div class="route-fade">${view}</div>`;
 if(r==='trip'){const eyebrow=[...$('#main').querySelectorAll('.eyebrow')].find(x=>x.textContent==='A WEEK INSIDE KATIE’S SPAIN');if(eyebrow)eyebrow.textContent='TRAVEL WITH KATIE';}
+if(r==='trip')loadPublishedSpainPage();
 if(r==='spain')showSpainPopup();
 if(r==='build-your-camp')pgResumeFromLink();
 if(r==='host'){const p=document.createElement('div');p.className='wrap';p.innerHTML='<div class="panel"><div class="eyebrow">A LONG-TERM AMBITION</div><h3>Taking tennis further.</h3><p class="muted small">Katie’s vision includes bringing tennis to more communities and helping local coaches carry it forward. This is a future ambition, not a funded program or a promised allocation from current trips.</p></div>';$('#main .route-fade').append(p);const end=document.createElement('section');end.className='wrap host-end';end.innerHTML='<div class="center"><div class="eyebrow">KATIE’S SPAIN</div><h2>Come play in <em>Spain.</em></h2><p class="muted">Six nights on the Costa Blanca with Katie. Soft launch · January 10 – March 6, 2027. Weeks are forming.</p><div class="actions" style="justify-content:center"><a class="btn" href="/trips/spanish-offseason">Explore the Spanish Offseason ↗</a></div></div>';$('#main .route-fade').append(end)}
@@ -393,6 +394,18 @@ const perspective=r.startsWith('operations')?'team':r==='host-desk'||r.startsWit
 if(r==='trip-page')loadTripPage();
 // Trip CMS (public/cms/): tells Edit Mode which view is on screen. Nothing listens unless an admin is signed in.
 document.dispatchEvent(new CustomEvent('courtside:view',{detail:{route:r}}));}
+// The Spanish Offseason page is hand-built (pages.js trip()) and stays that way until an admin publishes edits to
+// it from Studio. When a published copy exists in Supabase, it is drawn by the same template as every Studio trip
+// (public/cms/trip-page.js), keeping this page's own "Request your place" link to the Sheet-backed request flow.
+// With the CMS off, Supabase unreachable, or nothing published, the hand-built page is what shows. A returning
+// visitor sees the last published copy at once (kept in this browser) while the current one is fetched.
+function loadPublishedSpainPage(){const slug='spanish-offseason',KEY='courtside-page-'+slug;if(!(window.COURTSIDE_SUPABASE||{}).url)return;
+const box=()=>route()==='trip'?document.querySelector('#main .route-fade'):null;
+const show=d=>{const b=box();if(b)b.innerHTML='<div data-trip-page="'+slug+'">'+window.courtsideTripPage.render(d.trip,d.content,d.host)+'</div>'};
+let cached=null;try{cached=JSON.parse(localStorage.getItem(KEY)||'null')}catch{}
+const ready=window.courtsideTripPage?Promise.resolve():new Promise((res,rej)=>{const s=document.createElement('script');s.src='/cms/trip-page.js';s.onload=res;s.onerror=rej;document.head.appendChild(s)});
+ready.then(()=>{if(cached&&cached.content)show(cached);return window.courtsideTripPage.load(slug)}).then(d=>{if(d&&d.content){const next={trip:d.trip,content:d.content,host:d.host};try{localStorage.setItem(KEY,JSON.stringify(next))}catch{}if(JSON.stringify(next)!==JSON.stringify(cached))show(next)}
+else if(d&&cached){try{localStorage.removeItem(KEY)}catch{}if(box())render()}}).catch(()=>{})}
 // The Studio-built trip page: a quiet placeholder first, then the page itself once the trip is read from Supabase.
 // A slug with no live trip gets a plain "not open yet" note and the way back to the collection.
 function tripPageView(){return `<div data-trip-page="${esc(tripSlug())}" aria-busy="true"><section class="wrap"><p class="muted small">One moment…</p></section></div>`}

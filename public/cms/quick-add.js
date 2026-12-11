@@ -292,6 +292,16 @@
         tidy.then(function () { setBusy(false); fail(friendly(err)); });
       });
     }
+    // A wired trip (the Spanish Offseason): its name and dates are connected to the Sheet and the emails. The
+    // first attempt to type in either asks first; "Go back" leaves the field untouched.
+    var unlocked = {};
+    form.addEventListener('beforeinput', function (e) {
+      var key = e.target.name === 'title' ? 'title' : e.target.name === 'dates_text' ? 'dates' : '';
+      if (!key || unlocked[key] || !isWired(trip)) return;
+      e.preventDefault();
+      var el = e.target;
+      guard(WIRED_FIELDS[key]).then(function (ok) { if (ok) { unlocked[key] = true; el.focus(); } else el.blur(); });
+    });
     form.addEventListener('input', function () { dirty = true; renderPreview(); });
     form.addEventListener('submit', function (e) { e.preventDefault(); if (!busy) save(); });
     d.addEventListener('cancel', function (e) { e.preventDefault(); close(false); });
@@ -317,6 +327,59 @@
       return fetch('/api/studio-notify', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token }, body: JSON.stringify({ event: event, tripId: tripId }) }).then(function (r) { return r.ok; });
     }).catch(function () { return false; });
   }
+
+  // ── The guard for fields that are wired to the Google Sheet and the automated emails ───────────────────
+  // Some things about the Spanish Offseason are written, separately, into its request form, the Sheet behind it
+  // and the emails it sends. Changing them here does not change those, so before the first edit of such a field
+  // the admin is told, and has to mean it: "Keep going" becomes "Click again to confirm" and only accepts that
+  // second click after three seconds. "Go back" (or Escape) leaves everything as it was.
+  //   courtsideGuard.confirm({ what, why }) → Promise<boolean>
+  var GUARD_DELAY_MS = 3000;
+  function guard(opts) {
+    opts = opts || {};
+    return new Promise(function (resolve) {
+      var old = document.querySelector('dialog.cms-guard');
+      if (old) old.remove();
+      var d = document.createElement('dialog');
+      d.className = 'cms-dialog cms-confirm cms-guard';
+      d.setAttribute('aria-labelledby', 'cms-guard-title');
+      d.setAttribute('aria-describedby', 'cms-guard-text');
+      d.innerHTML = '<div class="cms-body"><div class="eyebrow">CONNECTED TO LIVE BOOKINGS</div><strong id="cms-guard-title">' + esc(opts.title || (opts.what || 'This field') + ' is wired to the Google Sheet and the emails.') + '</strong>' +
+        '<p id="cms-guard-text">' + esc(opts.why || 'Changing it here can break the site’s connection to the Google Sheets backend or disrupt the automated emails.') + '</p>' +
+        '<p>Changing it here does not change the request form, the Sheet or the emails. They can stop matching the site, and a guest may see one thing and be emailed another.</p></div>' +
+        '<div class="cms-foot"><button type="button" class="cms-btn ghost cms-guard-back">Go back</button><button type="button" class="cms-btn danger cms-guard-go" data-stage="first">Keep going</button></div>';
+      document.body.appendChild(d);
+      var go = d.querySelector('.cms-guard-go');
+      var timer = null;
+      function done(ok) { clearTimeout(timer); d.close(); d.remove(); resolve(ok); }
+      d.querySelector('.cms-guard-back').addEventListener('click', function () { done(false); });
+      d.addEventListener('cancel', function (e) { e.preventDefault(); done(false); });
+      go.addEventListener('click', function () {
+        var stage = go.getAttribute('data-stage');
+        if (stage === 'first') {
+          // First click: say what the second one means, and refuse it for three seconds.
+          go.setAttribute('data-stage', 'waiting');
+          go.textContent = 'Click again to confirm';
+          go.setAttribute('aria-disabled', 'true');
+          go.classList.add('is-waiting');
+          timer = setTimeout(function () { go.setAttribute('data-stage', 'armed'); go.removeAttribute('aria-disabled'); go.classList.remove('is-waiting'); }, GUARD_DELAY_MS);
+          return;
+        }
+        if (stage === 'armed') done(true); // a click while 'waiting' does nothing
+      });
+      d.showModal();
+      d.querySelector('.cms-guard-back').focus();
+    });
+  }
+  // The connected fields of a wired trip, and why each matters. Keys are what Studio and the quick dialog use.
+  var WIRED_FIELDS = {
+    title: { what: 'The trip’s name', why: 'The confirmation and team emails, and the rows in the Google Sheet, call this trip “The Spanish Offseason”. Renaming it here leaves them saying the old name.' },
+    dates: { what: 'The dates', title: 'The dates are wired to the Google Sheet and the emails.', why: 'These dates are written into the confirmation emails and the Sheet’s Weeks tab, which decide which weeks a guest can ask for.' },
+    host: { what: 'The host', why: 'The request form, the confirmation emails and the team alerts are written around Katie as the host.' },
+    stage: { what: 'The trip’s stage', why: 'Taking this trip out of Live removes its card and page from the site while the request form, the Sheet and the emails keep running.' },
+  };
+  function isWired(trip) { return !!(trip && (trip.page_kind === 'custom' || (window.courtsideTripPage && window.courtsideTripPage.WIRED && window.courtsideTripPage.WIRED[trip.slug]))); }
+  window.courtsideGuard = { confirm: guard, FIELDS: WIRED_FIELDS, isWired: isWired, DELAY_MS: GUARD_DELAY_MS };
 
   window.courtsideMedia = { pick: pick, prepare: prepare, upload: upload, removable: removable, TAGS: TAGS, BUCKET: BUCKET };
   window.courtsideQuickAdd = { open: open, notify: notify, friendly: friendly, slugify: slugify };

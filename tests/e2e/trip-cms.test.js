@@ -355,8 +355,24 @@ describe('trip cards from Supabase and homepage Edit Mode', { skip: playwright ?
     // the Spain card keeps its own badge, footer and link in the preview and when saved
     await page.hover('[data-trip="spanish-offseason"]');
     await page.click('[data-trip="spanish-offseason"] .cms-edit-btn');
-    Object.assign(db.trips[0], { stage: 'live', page_kind: 'custom' });
     assert.equal(await page.$eval('.cms-preview .card', (c) => c.getAttribute('data-kind')), 'live');
+    await page.click('.cms-cancel');
+    await page.waitForSelector('dialog.cms-quick', { state: 'detached' });
+    // the Spain card's name and dates are connected to the Sheet and the emails: typing in either asks first
+    Object.assign(db.trips[0], { stage: 'live', page_kind: 'custom' });
+    await page.evaluate(() => window.courtsideTrips.refresh());
+    await page.hover('[data-trip="spanish-offseason"]');
+    await page.click('[data-trip="spanish-offseason"] .cms-edit-btn');
+    await page.waitForSelector('dialog.cms-quick[open]');
+    await page.click('.cms-form [name=title]');
+    await page.keyboard.type('X');
+    await page.waitForSelector('dialog.cms-guard[open]');
+    assert.equal(await page.inputValue('.cms-form [name=title]'), 'The Spanish Offseason', 'nothing was typed');
+    assert.deepEqual(await page.$$eval('dialog.cms-guard button', (b) => b.map((x) => x.textContent)), ['Go back', 'Keep going']);
+    await page.click('.cms-guard-back');
+    await page.waitForSelector('dialog.cms-guard', { state: 'detached' });
+    await page.fill('.cms-form [name=description]', 'Six nights of clay.');
+    assert.equal(await page.$('dialog.cms-guard'), null, 'the description is ordinary copy: no question');
     page.once('dialog', (dlg) => dlg.accept());
     await page.click('.cms-cancel');
   });

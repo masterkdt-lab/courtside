@@ -496,17 +496,127 @@ describe('Courtside Studio for admins', { skip: playwright ? false : 'playwright
     assert.deepEqual(await phone.page.$eval('#st-change', (b) => { const r = b.getBoundingClientRect(); return { on: r.left >= 0 && r.right <= innerWidth && r.top >= 0, noScroll: document.documentElement.scrollWidth <= innerWidth }; }), { on: true, noScroll: true });
   });
 
-  test('a hand-built page (Spain) opens in Studio with its ops, not a page builder; the Studio fits a phone', async () => {
-    const { page } = await open({ at: '/admin/trips/spanish-offseason', viewport: { width: 390, height: 844 } });
-    await page.waitForSelector('#main .st-note h1');
-    assert.match(await page.textContent('#main .st-note'), /built by hand and is not edited here/);
-    assert.equal(await page.$('#main [data-edit]'), null);
+  test('the Spanish Offseason opens in Studio as a full page, like any trip; ordinary edits (copy, price) just save', async () => {
+    const { page, errors } = await open({ at: '/admin/trips/spanish-offseason' });
+    await page.waitForSelector('#main .triptitle h1[data-edit]');
+    const shown = await page.evaluate(() => { const q = (s) => document.querySelector(s).textContent; return { note: !!document.querySelector('#main .st-note'), h1: q('#main .triptitle h1'), eyebrow: q('#main .triptitle .eyebrow'), sub: [...document.querySelectorAll('#main .triptitle p')].map((p) => p.textContent), photos: [...document.querySelectorAll('#main .mosaic img')].map((i) => i.getAttribute('src')), facts: [...document.querySelectorAll('#main .facts > div')].map((d) => d.textContent), h2: document.querySelector('#main .content-section h2').innerHTML, days: [...document.querySelectorAll('#main .day')].map((d) => d.querySelector('span').textContent), price: q('#main .price'), request: document.querySelector('#main aside.sticky a.btn').getAttribute('href'), questions: document.querySelectorAll('#main details').length, host: q('#main .hostinline') }; });
+    assert.deepEqual(shown, { note: false, h1: 'The Spanish Offseason', eyebrow: 'TRAVEL WITH KATIE', sub: ['Costa Blanca, Spain · Six nights', 'Soft launch · January 10 – March 6, 2027. Weeks are forming.'], photos: ['/assets/hero.webp', '/assets/katie.jpg', '/assets/spain.jpg'], facts: ['6 nightsSunday to Saturday', '4–12 playersPrivate groups', 'Your kind of tennisTime to play. Room to breathe.'], h2: 'A place she knows.<br>A week you’ll remember.', days: ['SUNDAY', 'MON–TUE', 'WED', 'THU–FRI', 'SATURDAY'], price: '$3,500', request: '#/start', questions: 5, host: 'Hosted by KatieMeet your host ↗' });
+    await shot(page, 'studio-spain');
+    // copy: no warning, it just saves
+    await edit(page, 'experience.paragraphs.0').click();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.type('Clay in the morning, the coast in the afternoon.');
+    await edit(page, 'stats.0.text').click();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.type('Sunday to Saturday, unhurried');
+    await saved(page);
+    assert.equal(await page.$('dialog.cms-guard'), null, 'no warning for ordinary copy');
+    const draft = db.drafts.get('11111111-1111-4111-8111-111111111111');
+    assert.deepEqual([draft.experience.paragraphs[0], draft.stats[0].text, draft.rhythm.days.length], ['Clay in the morning, the coast in the afternoon.', 'Sunday to Saturday, unhurried', 5]);
+    // price: no warning either
     await page.click('.st-tabs [data-tab=ops]');
-    assert.equal(await page.inputValue('[name=price_per_player]'), '3500');
+    await page.fill('[name=price_per_player]', '3750');
+    await page.fill('[name=fora_url]', 'https://fora.example/spain');
+    await saved(page);
+    assert.equal(await page.$('dialog.cms-guard'), null, 'no warning for the price or the Fora link');
+    assert.equal(db.trips[0].price_per_player, 3750);
     assert.equal(await page.$eval('[data-stage=live]', (b) => b.getAttribute('aria-pressed')), 'true');
+    assert.equal(db.pages.size, 0, 'nothing reaches the live page until it is published');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    assert.deepEqual(errors, []);
+  });
+
+  test('the Spanish Offseason’s connected fields ask first: Go back leaves them alone; Keep going needs a second click after three seconds', async () => {
+    const { page, errors } = await open({ at: '/admin/trips/spanish-offseason' });
+    await page.waitForSelector('#main .triptitle h1[data-edit]');
+    assert.deepEqual(await page.$$eval('#main [data-wired]', (e) => e.map((x) => x.getAttribute('data-edit'))), ['@title', 'dateline'], 'the name and the dates line are marked as connected');
+    const guard = () => page.$eval('dialog.cms-guard', (d) => ({ title: d.querySelector('strong').textContent, text: d.querySelector('#cms-guard-text').textContent, more: d.querySelectorAll('.cms-body p')[1].textContent, buttons: [...d.querySelectorAll('button')].map((b) => b.textContent), back: getComputedStyle(d.querySelector('.cms-guard-back')).backgroundColor, go: getComputedStyle(d.querySelector('.cms-guard-go')).backgroundColor, focus: document.activeElement.className }));
+    // typing in the name: the modal opens before anything changes
+    await edit(page, '@title').click();
+    await page.keyboard.type('X');
+    await page.waitForSelector('dialog.cms-guard[open]');
+    assert.equal(await page.textContent('#main .triptitle h1'), 'The Spanish Offseason', 'not one character went in');
+    const g = await guard();
+    assert.equal(g.title, 'The trip’s name is wired to the Google Sheet and the emails.');
+    assert.match(g.text, /confirmation and team emails, and the rows in the Google Sheet/);
+    assert.match(g.more, /They can stop matching the site, and a guest may see one thing and be emailed another\./);
+    assert.deepEqual(g.buttons, ['Go back', 'Keep going']);
+    assert.deepEqual({ back: g.back, go: g.go, focusOnBack: /cms-guard-back/.test(g.focus) }, { back: 'rgb(52, 76, 59)', go: 'rgb(179, 38, 30)', focusOnBack: true }, 'a calm green Go back (focused), a red Keep going');
+    await shot(page, 'guard');
+    await page.click('.cms-guard-back');
+    await page.waitForSelector('dialog.cms-guard', { state: 'detached' });
+    assert.equal(await page.textContent('#main .triptitle h1'), 'The Spanish Offseason');
+    assert.equal(tripWrites('/rest/v1/trips').length, 0, 'Go back saved nothing');
+    // Escape is Go back too
+    await edit(page, '@title').click();
+    await page.keyboard.type('X');
+    await page.waitForSelector('dialog.cms-guard[open]');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('dialog.cms-guard', { state: 'detached' });
+    assert.equal(await page.textContent('#main .triptitle h1'), 'The Spanish Offseason');
+    // Keep going → "Click again to confirm", which refuses clicks for three seconds
+    await edit(page, '@title').click();
+    await page.keyboard.type('X');
+    await page.waitForSelector('dialog.cms-guard[open]');
+    const t0 = Date.now();
+    await page.click('.cms-guard-go');
+    assert.deepEqual(await page.$eval('.cms-guard-go', (b) => ({ text: b.textContent, stage: b.getAttribute('data-stage'), disabled: b.getAttribute('aria-disabled') })), { text: 'Click again to confirm', stage: 'waiting', disabled: 'true' });
+    // (force: the test tool would otherwise wait for the button to stop being marked disabled, which is the point)
+    await page.click('.cms-guard-go', { force: true });
+    await page.waitForTimeout(800);
+    await page.click('.cms-guard-go', { force: true });
+    await page.keyboard.press('Enter');
+    assert.equal(await page.$('dialog.cms-guard[open]') !== null, true, 'early second clicks do nothing');
+    assert.equal(await page.textContent('#main .triptitle h1'), 'The Spanish Offseason');
+    assert.equal(await page.evaluate(() => window.courtsideGuard.DELAY_MS), 3000);
+    await page.waitForFunction(() => document.querySelector('.cms-guard-go').getAttribute('data-stage') === 'armed');
+    assert.ok(Date.now() - t0 >= 2900, `armed only after about three seconds (${Date.now() - t0}ms)`);
+    assert.equal(await page.$eval('.cms-guard-go', (b) => b.getAttribute('aria-disabled')), null);
+    await page.click('.cms-guard-go');
+    await page.waitForSelector('dialog.cms-guard', { state: 'detached' });
+    // now the name can be edited, and it is not asked again for this field
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.type('The Spanish Offseason 2027');
+    await saved(page);
+    assert.equal(db.trips[0].title, 'The Spanish Offseason 2027');
+    assert.equal(await page.$('dialog.cms-guard'), null);
+    // a different connected field asks on its own: the dates line on the page
+    await edit(page, 'dateline').click();
+    await page.keyboard.type('X');
+    await page.waitForSelector('dialog.cms-guard[open]');
+    assert.equal(await page.textContent('dialog.cms-guard strong'), 'The dates are wired to the Google Sheet and the emails.');
+    await page.click('.cms-guard-back');
+    // Ops: the dates field, the host and the stage
+    await page.click('.st-tabs [data-tab=ops]');
+    assert.equal(await page.$$eval('.st-ops .st-wired', (e) => e.length), 3);
+    await page.click('[name=dates_text]');
+    await page.keyboard.type('X');
+    await page.waitForSelector('dialog.cms-guard[open]');
+    await page.click('.cms-guard-back');
+    assert.equal(await page.inputValue('[name=dates_text]'), 'January 10 – March 6, 2027');
+    await page.selectOption('[name=host_ref]', '');
+    await page.waitForSelector('dialog.cms-guard[open]');
+    assert.match(await page.textContent('#cms-guard-text'), /written around Katie as the host/);
+    assert.equal(await page.inputValue('[name=host_ref]'), KATIE.id, 'the choice is put back while the question is open');
+    await page.click('.cms-guard-back');
+    assert.equal(db.trips[0].host_ref, KATIE.id);
+    await page.click('[data-stage=archived]');
+    await page.waitForSelector('dialog.cms-guard[open]');
+    assert.match(await page.textContent('#cms-guard-text'), /removes its card and page from the site while the request form, the Sheet and the emails keep running/);
+    await page.click('.cms-guard-back');
+    assert.equal(db.trips[0].stage, 'live');
+    assert.equal(await page.textContent('#st-stage'), 'Live');
+    // an ordinary trip never asks
+    const plain = await open({ at: '/admin/trips/geneva' });
+    await plain.page.waitForSelector('#main .triptitle h1[data-edit]');
+    assert.equal(await plain.page.$('#main [data-wired]'), null);
+    await edit(plain.page, '@title').click();
+    await plain.page.keyboard.type('!');
+    await saved(plain.page);
+    assert.equal(await plain.page.$('dialog.cms-guard'), null);
     const none = await open({ at: '/admin/trips/nope' });
     await none.page.waitForSelector('#main .st-note h1');
     assert.equal(await none.page.textContent('#main .st-note h1'), 'No such trip');
+    assert.deepEqual(errors, []);
   });
 });
