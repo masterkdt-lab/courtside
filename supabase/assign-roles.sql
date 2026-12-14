@@ -4,7 +4,8 @@
 update public.profiles set role = 'admin' where lower(email) in (
   'kc@nextwave.bet',
   'jk@nextwave.bet',
-  'katie.dellich@gmail.com'
+  'katie.dellich@gmail.com',
+  'masterkdt@gmail.com'
 );
 update public.profiles set role = 'host'  where lower(email) in ('team@courtsidetravel.co');
 select email, role from public.profiles order by role, email;
