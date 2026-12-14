@@ -63,6 +63,7 @@ async function routeGet(request) {
   try { pathname = new URL(request.url).pathname.replace(/\/+$/, ''); } catch { /* not a rewrite */ }
   if (pathname === '/api/private-groups-reminders') return remindersGet(request);
   if (pathname === '/api/private-groups') return resumeGet(request);
+  if (STUDIO_GET_PATHS.includes(pathname)) return studioGet(request); // Courtside Studio's daily job (lib/studio.js)
   return handleGet(request);
 }
 export const GET = withSheetScope(routeGet);
@@ -70,9 +71,12 @@ export const GET = withSheetScope(routeGet);
 // POST /api/private-groups is served here through a rewrite (vercel.json; Hobby's 12-function limit): see
 // lib/private-groups.js. Only that address is answered; a POST to /api/lineup itself stays 405. GET above is unchanged.
 import { POST as privateGroupsPost, remindersGet, resumeGet } from '../lib/private-groups.js';
+// Courtside Studio (2026-12-10) is served here too, the same way: see lib/studio.js. Nothing above changes.
+import { GET as studioGet, POST as studioPost, STUDIO_GET_PATHS, STUDIO_POST_PATHS } from '../lib/studio.js';
 export async function POST(request) {
   let pathname = '';
   try { pathname = new URL(request.url).pathname; } catch { /* unparseable: not the rewrite */ }
   if (pathname.replace(/\/+$/, '') === '/api/private-groups') return privateGroupsPost(request);
+  if (STUDIO_POST_PATHS.includes(pathname.replace(/\/+$/, ''))) return studioPost(request);
   return new Response(JSON.stringify({ ok: false, reason: 'method_not_allowed' }), { status: 405, headers: { 'content-type': 'application/json; charset=utf-8', allow: 'GET' } });
 }

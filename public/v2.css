@@ -133,3 +133,174 @@ html.cs-popup-open{overflow:hidden}
 .pg-actions{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-top:4px}
 .pg-actions .btn{margin-left:auto;min-width:220px}
 @media(max-width:800px){.pg-actions .btn{min-width:0;flex:1}}
+/* Trip CMS (public/cms/trips.js): a first-time visitor's cards keep their space but stay unseen until the list is confirmed. */
+[data-trips-pending]{visibility:hidden}
+/* Homepage trip row (public/cms/trips.js row()): one line of cards that scrolls sideways across the full width of
+   the window. --vw is the visible page width (set by trips.js; 100vw until then) and --inset is how far the page's
+   content sits from the window's left edge, so the first card starts under the section heading and each card
+   keeps the width a column of the three-column grid had: (content - 2 gaps) / 3. The crop is not restyled. */
+.trip-row{--vw:var(--trip-vw,100vw);--inset:calc((var(--vw) - min(var(--vw),1400px))/2 + 5vw);position:relative;width:var(--vw);margin-left:calc(50% - var(--vw)/2)}
+.grid.trip-scroller{display:flex;gap:25px;overflow-x:auto;overflow-y:hidden;padding:10px var(--inset) 34px;margin:-10px 0 -34px;scroll-padding-inline:var(--inset);scroll-snap-type:x mandatory;scroll-behavior:smooth;overscroll-behavior-x:contain;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.grid.trip-scroller::-webkit-scrollbar{display:none}
+.grid.trip-scroller>*{flex:0 0 calc((100% - 50px)/3);min-width:0;box-sizing:border-box;scroll-snap-align:start}
+.grid.trip-scroller:focus-visible{outline:2px solid var(--green);outline-offset:-2px}
+/* Edge fades, in the page's own colour: right while there is more to see, left only once the row has moved. */
+.trip-row::before,.trip-row::after{content:'';position:absolute;top:0;bottom:0;width:min(var(--inset),72px);z-index:2;pointer-events:none;opacity:0;transition:opacity .3s}
+.trip-row::before{left:0;background:linear-gradient(to right,var(--paper),#f8f6f000)}
+.trip-row::after{right:0;background:linear-gradient(to left,var(--paper),#f8f6f000)}
+.trip-row.can-prev::before,.trip-row.can-next::after{opacity:1}
+/* The arrows live in the section header, beside "Explore the collection". */
+.trip-head-actions{display:flex;align-items:center;gap:22px}
+.trip-arrows{display:flex;gap:8px}
+.trip-arrows[hidden]{display:none}
+.trip-arrows button{width:40px;height:40px;display:grid;place-items:center;padding:0;border-radius:50%;border:1px solid #cfccc0;background:transparent;color:var(--ink);cursor:pointer;transition:background .15s,border-color .15s,opacity .15s}
+.trip-arrows button:hover:not(:disabled){background:#fffdf8;border-color:var(--ink)}
+.trip-arrows button:disabled{opacity:.32;cursor:default}
+.trip-arrows button:focus-visible{outline:2px solid var(--green);outline-offset:2px}
+.trip-arrows .trip-prev svg{transform:rotate(180deg)}
+
+/* Card hierarchy and layout (data-kind is written by courtsideTrips.card()). Live trips and the Club Courtside card
+   are the ones a visitor can act on: full colour and a lift on hover. Coming Soon cards are teasers: a softer photo
+   that comes back to full colour under the pointer or a finger, a slightly recessed surface, no zoom. Nothing sits
+   on the photo; status and host read in the eyebrow line. The image crop is untouched.
+   Every card is a column whose footer is pushed to the bottom, and its description is held to two lines, so the
+   divider and the action row sit level across a row whatever the copy length. Title size is the same on all. */
+.card[data-kind]{display:flex;flex-direction:column;transition:box-shadow .25s ease,transform .25s ease}
+.card[data-kind]>a{display:flex;flex-direction:column;flex:1 1 auto;min-height:0}
+.card[data-kind] .card-image{flex:none}
+.card[data-kind] .cardbody{display:flex;flex-direction:column;flex:1 1 auto}
+.card[data-kind] .cardbody .eyebrow{line-height:1.6}
+.card[data-kind] .cardbody p{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;margin-bottom:22px}
+/* The footer is as tall as a two-line note on every card (Spain's wraps; most do not), so the divider is level too. */
+.card[data-kind] .cardfoot{margin-top:auto;min-height:58px;align-items:flex-start;gap:14px}
+.card[data-kind] .cardfoot>:last-child{flex:none;white-space:nowrap}
+.card[data-kind] .cardfoot>:first-child{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}
+.card[data-kind=live]{background:#fffdf8}
+.card[data-kind=live]:hover{box-shadow:0 14px 32px #302c2424;transform:translateY(-2px)}
+.card[data-kind=live] a:hover img{transform:scale(1.03)}
+/* Coming Soon at rest: beiged surface, softened title, desaturated photo. Under the pointer, a finger or keyboard
+   focus all three return to the standard card together: one duration and one curve (--soon-fade) for every part. */
+.card[data-kind=soon]{--soon-fade:.3s ease;background:#f2efe7;border-color:#e4e0d5;cursor:pointer;transition:background-color var(--soon-fade),border-color var(--soon-fade)}
+.card[data-kind=soon] img{filter:saturate(.55) brightness(.97);transform:none!important;transition:filter var(--soon-fade)}
+.card[data-kind=soon] h3{color:#48443b;transition:color var(--soon-fade)}
+.card[data-kind=soon]:hover,.card[data-kind=soon]:active,.card[data-kind=soon]:focus-within{background:#fffdf8;border-color:var(--line)}
+.card[data-kind=soon]:hover img,.card[data-kind=soon]:active img,.card[data-kind=soon]:focus-within img{filter:saturate(1) brightness(1)}
+.card[data-kind=soon]:hover h3,.card[data-kind=soon]:active h3,.card[data-kind=soon]:focus-within h3{color:var(--ink)}
+.cms-preview .card[data-kind]{transform:none;box-shadow:none;cursor:default}
+
+/* "Keep me posted" dialog for a Coming Soon trip (courtsideTrips.openInterest). */
+dialog.trip-interest{width:min(820px,calc(100vw - 28px));max-height:calc(100dvh - 28px);padding:0;border:0;border-radius:6px;background:#fffdf8;color:var(--ink);box-shadow:0 30px 90px #00000047;overflow:hidden}
+dialog.trip-interest[open]{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr)}
+dialog.trip-interest::backdrop{background:#302c24a6}
+.ti-photo{min-height:440px;background:var(--pale)}
+.ti-photo img{width:100%;height:100%;object-fit:cover;object-position:center 35%;display:block}
+.ti-body{padding:46px 40px 36px;display:flex;flex-direction:column;justify-content:center;overflow:auto}
+.ti-body .eyebrow{margin-bottom:14px}
+.ti-body h2{font-family:'Playfair Display',Georgia,serif;font-weight:400;font-size:34px;line-height:1.12;letter-spacing:-.6px;margin:0 0 14px}
+.ti-line{font-size:14px;line-height:1.6;color:var(--muted);margin:0 0 6px}
+.ti-line strong{font-family:'Playfair Display',Georgia,serif;font-weight:400;font-size:22px;color:var(--ink)}
+.ti-form label{display:block;font-size:12px;font-weight:500;margin:16px 0 6px}
+.ti-form input[type=text],.ti-form input[type=email]{display:block;width:100%;font:inherit;font-size:16px;padding:12px 13px;border:1px solid var(--line);border-radius:3px;background:#fff;color:var(--ink)}
+.ti-form input:focus-visible,.ti-x:focus-visible,dialog.trip-interest .btn:focus-visible{outline:2px solid var(--green);outline-offset:2px}
+.ti-form [aria-invalid=true]{border-color:#a23b2a}
+.ti-hp{position:absolute!important;left:-9999px;width:1px;height:1px;opacity:0}
+.ti-error{min-height:18px;margin:10px 0 0;font-size:13px;color:#a23b2a}
+dialog.trip-interest .btn{display:block;width:100%;margin-top:8px;padding:14px 16px;font:500 14px 'DM Sans',Arial,sans-serif;border-radius:3px;cursor:pointer;text-align:center}
+dialog.trip-interest .btn[disabled]{opacity:.6;cursor:progress}
+.ti-note{margin:12px 0 0;font-size:11px;color:var(--muted)}
+.ti-note a{text-decoration:underline;text-underline-offset:3px}
+.ti-done .btn{margin-top:22px}
+.ti-done[hidden],.ti-ask[hidden]{display:none}
+.ti-x{position:absolute;top:10px;right:10px;z-index:2;width:36px;height:36px;border:0;border-radius:50%;background:#fffdf8d9;color:var(--ink);font-size:22px;line-height:1;cursor:pointer}
+.ti-x:hover{background:#fff}
+@media(max-width:800px){
+  .trip-row{--inset:6vw}
+  .grid.trip-scroller{gap:14px}
+  .grid.trip-scroller>*{flex-basis:100%}
+  .trip-arrows{display:none}
+  .trip-head-actions{display:block}
+  dialog.trip-interest[open]{grid-template-columns:1fr;overflow:auto}
+  .ti-photo{min-height:0;height:200px}
+  .ti-body{padding:26px 22px 24px;overflow:visible}
+  .ti-body h2{font-size:28px}
+}
+@media(prefers-reduced-motion:reduce){.grid.trip-scroller{scroll-behavior:auto}.card[data-kind],.card[data-kind=soon],.card[data-kind=soon] img,.card[data-kind=soon] h3,.trip-row::before,.trip-row::after{transition:none}.card[data-kind=live]:hover{transform:none}}
+
+/* The private-experience modal (public/cms/private-modal.js): the soft-launch form's look (ivory surface, serif
+   headline, roomy inputs, thin-bordered choice cards) with a three-part progress line across the top. */
+dialog.pm{width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 24px);padding:0;border:0;border-radius:6px;background:#fffdf8;color:var(--ink);box-shadow:0 30px 90px #00000047;overflow:hidden}
+dialog.pm[open]{display:flex;flex-direction:column}
+dialog.pm::backdrop{background:#302c24a6}
+.pm-progress{display:grid;grid-template-columns:repeat(3,1fr);gap:3px;height:3px;flex:none;background:#fffdf8}
+.pm-progress span{background:#dfe3d8;transition:background .45s ease}
+.pm-progress span.on{background:var(--green)}
+.pm-scroll{overflow:auto;min-height:0}
+.pm-step{animation:pm-in .35s ease}
+.pm-step[hidden],.pm-top[hidden]{display:none}
+/* Club Courtside: the green link on the welcome view that opens the optional details. */
+.pm-more{font-size:14px;line-height:1.6;color:var(--ink);margin:18px 0 4px;padding:14px 16px;background:#edf0e8;border-radius:3px}
+.pm-green{font:inherit;font-weight:600;color:var(--green);background:none;border:0;padding:0;cursor:pointer;text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1.5px}
+.pm-green:hover{color:#263d2e}
+.pm-green:focus-visible{outline:2px solid var(--green);outline-offset:3px}
+.pm-step[data-view=welcome] .btn.full{display:flex;width:100%;margin-top:20px;cursor:pointer}
+@keyframes pm-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.pm-photo{height:170px;background:var(--pale)}
+.pm-photo img{width:100%;height:100%;object-fit:cover;object-position:center 35%;display:block}
+.pm-body{padding:30px 36px 32px}
+.pm-body .eyebrow{margin-bottom:12px}
+.pm-body h2{font-family:'Playfair Display',Georgia,serif;font-weight:400;font-size:34px;line-height:1.1;letter-spacing:-.6px;margin:0 0 12px;outline:0}
+.pm-lede{font-size:14px;line-height:1.6;color:var(--muted);margin:0 0 4px}
+.pm-form label{display:block;font-size:12px;font-weight:500;margin:18px 0 7px}
+.pm-form input:not([type=radio]):not(.hp){display:block;width:100%;font:inherit;font-size:16px;padding:13px 14px;border:1px solid var(--line);border-radius:3px;background:#fff;color:var(--ink)}
+.pm-form input:focus-visible,.pm-x:focus-visible{outline:2px solid var(--green);outline-offset:2px}
+.pm-form [aria-invalid=true]{border-color:#a23b2a}
+.pm-form .hp{position:absolute;left:-9999px;width:1px;height:1px;opacity:0}
+.pm-form .soft-choice{margin:20px 0 0}
+.pm-form .soft-choice legend{font-size:12px;font-weight:500}
+.pm-options{grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:8px;margin-top:8px}
+.pm-options .option{position:relative;margin:0;padding:14px 12px;text-align:center;font-size:13px;font-weight:500;border-radius:3px;transition:border-color .15s,background .15s}
+.pm-options .option input{position:absolute;opacity:0;width:1px;height:1px;margin:0}
+.pm-options .option:has(input:focus-visible){outline:2px solid var(--green);outline-offset:2px}
+.pm-options .option:hover{border-color:#b9b5a8}
+/* Step 2: the continents are a 3×2 grid with "Open to anywhere" across the full row beneath; the 2027 question's
+   choices carry a small circle that fills with green when chosen. */
+.pm-options.pm-continents{grid-template-columns:repeat(3,minmax(0,1fr))}
+.pm-options.pm-continents .option.wide{grid-column:1/-1}
+.pm-options.pm-circles{grid-template-columns:repeat(3,minmax(0,1fr))}
+.pm-options.pm-four{grid-template-columns:repeat(4,minmax(0,1fr))}
+.pm-options.pm-circles .option{display:flex;align-items:center;justify-content:center;gap:9px;text-align:left}
+.pm-options.pm-circles .option::before{content:'';flex:none;width:15px;height:15px;border-radius:50%;border:1.5px solid #b9b5a8;background:#fff;box-shadow:inset 0 0 0 3px #fff;transition:background .2s,border-color .2s}
+.pm-options.pm-circles .option:has(input:checked)::before{background:var(--green);border-color:var(--green)}
+.pm-options.pm-circles .option.subtle{font-weight:400;color:var(--muted);border-style:dashed}
+.pm-options.pm-circles .option.subtle:has(input:checked){color:var(--ink);border-style:solid}
+.pm-options .option:has(input:checked),.pm-options .option:has(input:checked):hover{border-color:var(--green);background:#edf0e8}
+.pm-form .form-status{min-height:18px;margin:12px 0 0;font-size:13px;color:#a23b2a}
+.pm-form .btn.full,.pm-done .btn.full{display:flex;width:100%;margin-top:8px;cursor:pointer}
+.pm-form .btn[disabled]{opacity:.6;cursor:progress}
+.pm-note{margin:12px 0 0;font-size:11px;color:var(--muted);text-align:center}
+.pm-note a{text-decoration:underline;text-underline-offset:3px}
+.pm-done{padding-top:44px;padding-bottom:40px}
+.pm-done .btn.full{margin-top:24px}
+.pm-x{position:absolute;top:13px;right:10px;z-index:2;width:36px;height:36px;border:0;border-radius:50%;background:#fffdf8d9;color:var(--ink);font-size:22px;line-height:1;cursor:pointer}
+.pm-x:hover{background:#fff}
+@media(max-width:800px){.pm-photo{height:130px}.pm-body{padding:22px 18px 24px}.pm-body h2{font-size:28px}
+  /* On a phone every step-2 question stays three across (the page's own one-column rule for choices does not apply here). */
+  .pm-form .soft-choice .pm-options{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+  .pm-form .soft-choice .pm-options.pm-four{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .pm-form .pm-options .option{padding:13px 2px;font-size:11.5px;letter-spacing:-.15px;white-space:nowrap}
+  .pm-form .pm-options.pm-circles .option{gap:5px}
+  .pm-form .pm-options.pm-circles .option::before{width:13px;height:13px;box-shadow:inset 0 0 0 2.5px #fff}}
+@media(prefers-reduced-motion:reduce){.pm-step{animation:none}.pm-progress span{transition:none}}
+/* Studio-built trip pages: the facts' second line is a span here (it is plain text on the Spain page). */
+[data-trip-page] .facts span{display:block}
+/* …and an itinerary row's description is a span too: it reads as the row's own text, not as the small rust day label. */
+[data-trip-page] .day .tp-daytext{font-size:inherit;letter-spacing:normal;color:inherit}
+
+/* Wide screens (2026-12-11): only the header moves. From 1600px up its logo and navigation come in from the
+   window's far edges to the same bounds as the page's full-width sections (the 1400px container with its 5vw
+   padding), so the logo sits above the section headings and the navigation above the section links. The header's
+   background and rule still span the window. The hero, its photo's bleed to the edge, the cards, the newsletter
+   band and the footer are exactly as they were; below 1600px (a 14-inch laptop included) the header is too. */
+@media(min-width:1600px){
+  header{padding-left:calc((100vw - min(100vw,1400px))/2 + 5vw);padding-right:calc((100vw - min(100vw,1400px))/2 + 5vw)}
+}

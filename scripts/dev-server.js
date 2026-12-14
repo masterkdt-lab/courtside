@@ -42,13 +42,14 @@ export const PAGES = Object.freeze({
   '/spain': 'spain.html', // soft launch: the Instagram link (home + pop-up, skips the gate)
   '/private-groups': 'private-groups.html', // private group trips (2026-11-24)
   '/privacy': 'privacy.html',
+  '/admin': 'admin.html', // team sign-in for the trip CMS (not linked from anywhere; noindex)
 });
 export const FILES = Object.freeze([
   '/styles.css', '/v2.css', '/analytics.js', '/gate.js', '/pages.js', '/app.js', // the Concept 02 SPA and its pages
   '/style.css', '/marketing.css', // 404.html
   '/robots.txt', '/sitemap.xml', '/favicon.svg',
 ]);
-export const DIRS = Object.freeze({ '/assets/': 'assets', '/fonts/': 'fonts', '/js/': 'js' });
+export const DIRS = Object.freeze({ '/assets/': 'assets', '/fonts/': 'fonts', '/js/': 'js', '/cms/': 'cms' }); // cms/: the trip CMS (Supabase config, auth, the pinned library)
 // The paths middleware.js runs on; the same redirects apply here.
 export const REDIRECT_PATHS = Object.freeze(['/', '/invite', '/site', '/site.html']);
 const FILE_SET = new Set(FILES);
@@ -103,8 +104,15 @@ async function sendNotFound(req, res) {
 // directories. Inside a directory the path may nest (assets/og/<file>), but every segment must be
 // a safe name (no "..", no dotfiles, no empty segment) and the resolved path must stay inside its
 // folder.
+// The two rewrites vercel.json adds for Courtside Studio: a Studio-built trip page is the SPA shell, and
+// /admin/trips/<slug> is the Studio page. Fixed pages (PAGES) are matched first, as files are on Vercel.
+export const TRIP_PAGE = /^\/trips\/[a-z0-9][a-z0-9-]{0,79}$/;
+export const STUDIO_PAGE = /^\/admin\/trips\/[a-z0-9][a-z0-9-]{0,79}$/;
+
 export function resolveStatic(pathname) {
   if (PAGES[pathname]) return path.join(STATIC_ROOT, PAGES[pathname]);
+  if (TRIP_PAGE.test(pathname)) return path.join(STATIC_ROOT, 'index.html');
+  if (STUDIO_PAGE.test(pathname)) return path.join(STATIC_ROOT, 'admin', 'studio.html');
   if (FILE_SET.has(pathname)) return path.join(STATIC_ROOT, pathname.slice(1));
   for (const [prefix, dir] of Object.entries(DIRS)) {
     if (!pathname.startsWith(prefix)) continue;
@@ -119,7 +127,7 @@ export function resolveStatic(pathname) {
 
 // -> the api/<name>.js file for an /api/<name> path, or null when the name is unsafe or no such file exists.
 // The same API rewrites as vercel.json (Hobby's 12-function limit: /api/private-groups runs in api/lineup.js).
-export const API_REWRITES = Object.freeze({ 'private-groups': 'lineup', 'private-groups-reminders': 'lineup' });
+export const API_REWRITES = Object.freeze({ 'private-groups': 'lineup', 'private-groups-reminders': 'lineup', 'private-inquiry': 'lineup', 'private-inquiry-followups': 'lineup', 'studio-notify': 'lineup', 'trip-request': 'lineup' }); // the last three: Courtside Studio (lib/studio.js)
 
 export function resolveApi(name) {
   if (!API_NAME.test(name)) return null;

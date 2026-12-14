@@ -22,12 +22,40 @@
     {
       "source": "/api/private-groups-reminders",
       "destination": "/api/lineup"
+    },
+    {
+      "source": "/api/private-inquiry",
+      "destination": "/api/lineup"
+    },
+    {
+      "source": "/api/private-inquiry-followups",
+      "destination": "/api/lineup"
+    },
+    {
+      "source": "/api/studio-notify",
+      "destination": "/api/lineup"
+    },
+    {
+      "source": "/api/trip-request",
+      "destination": "/api/lineup"
+    },
+    {
+      "source": "/trips/:slug",
+      "destination": "/"
+    },
+    {
+      "source": "/admin/trips/:slug",
+      "destination": "/admin/studio"
     }
   ],
   "crons": [
     {
       "path": "/api/private-groups-reminders",
       "schedule": "0 17 * * *"
+    },
+    {
+      "path": "/api/private-inquiry-followups",
+      "schedule": "30 17 * * *"
     }
   ]
 }

@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { after, before, beforeEach, describe, test } from 'node:test';
-import { NOINDEX, ROOT, freshIp, http, readMock, resetMock, sentEmails, startServer, useTempMock } from './helpers.js';
+import { NOINDEX, ROOT, freshIp, http, readMock, resetMock, sentEmails, startServer, useTempMock, cmsOff } from './helpers.js';
 import { PAGES } from '../../scripts/make-pages.js';
 
 let playwright = null;
@@ -32,6 +32,7 @@ const contexts = new Set();
 
 async function open({ viewport = DESKTOP, ip = freshIp(), gaId = '', gated = false } = {}) {
   const context = await browser.newContext({ baseURL: srv.base, viewport, extraHTTPHeaders: { 'x-forwarded-for': ip } });
+  await cmsOff(context);
   if (!gated) await context.addInitScript(() => { try { localStorage.setItem('courtside-gate', 'iminvited'); } catch {} });
   contexts.add(context);
   const external = [];
@@ -120,7 +121,7 @@ describe('Real page addresses and consent (mock store)', { skip: playwright ? fa
     assert.match(await mainText(page), /A LONG-TERM AMBITION/);
     await visit(page, '/trips');
     assert.match(await mainText(page), /More journeys coming soon\./);
-    assert.equal(await page.locator('#main .image-tag', { hasText: 'COMING SOON' }).count(), 2);
+    assert.equal(await page.locator('#main .card .eyebrow', { hasText: 'COMING SOON' }).count(), 2); // the status reads in the eyebrow (2026-12-11), not on the photo
     assert.deepEqual(page.errors(), []);
     // The real ID is configured (KC, 2026-11-09): the banner and Cookie settings are present, and still
     // nothing is requested from Google until the visitor clicks Allow.
