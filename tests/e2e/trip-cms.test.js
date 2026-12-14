@@ -444,7 +444,7 @@ describe('trip cards from Supabase and homepage Edit Mode', { skip: playwright ?
     assert.deepEqual(m, { fits: true, above: true, h: '260px', sizes: 'none', scrollX: true });
   });
 
-  test('“Request a Change” is in the site header on every page for a signed-in admin, and for nobody else', async () => {
+  test('“Request a Change” shows in the site header only while an admin has Edit Mode on, and for nobody else', async () => {
     const visitor = await open();
     assert.equal(await visitor.page.$('.cms-change-btn'), null);
     const host = await open({ as: 'host' });
@@ -452,10 +452,21 @@ describe('trip cards from Supabase and homepage Edit Mode', { skip: playwright ?
     await host.page.waitForTimeout(400);
     assert.equal(await host.page.$('.cms-change-btn'), null);
     const { page, db, errors } = await open({ as: 'admin' });
-    await page.waitForSelector('header .cms-change-btn');
+    await page.waitForSelector('.cms-bar');
+    // signed in, Edit Mode off: not shown
+    assert.equal(await page.isVisible('header .cms-change-btn'), false, 'hidden until Edit Mode is switched on');
+    assert.equal(await page.$eval('header .cms-change-btn', (b) => getComputedStyle(b).display), 'none');
+    // Edit Mode on: there it is
+    await editOn(page);
+    await page.waitForSelector('header .cms-change-btn', { state: 'visible' });
     const look = await page.$eval('header .cms-change-btn', (b) => { const s = getComputedStyle(b); const r = b.getBoundingClientRect(); const h = document.querySelector('header').getBoundingClientRect(); return { text: b.textContent, bg: s.backgroundColor, color: s.color, inHeader: r.top >= h.top && r.bottom <= h.bottom, onScreen: r.right <= innerWidth && r.left >= 0 }; });
     assert.deepEqual(look, { text: 'Request a Change', bg: 'rgb(164, 91, 60)', color: 'rgb(255, 255, 255)', inHeader: true, onScreen: true });
-    // it stays as the admin moves around the site, and knows which page it is on
+    // off again: gone; on again: back
+    await page.click('.cms-switch');
+    await page.waitForSelector('header .cms-change-btn', { state: 'hidden' });
+    await page.click('.cms-switch');
+    await page.waitForSelector('header .cms-change-btn', { state: 'visible' });
+    // while Edit Mode stays on it follows the admin to other pages, and knows which page it is on
     await page.click('a.textlink[href="/trips"]');
     await page.waitForFunction(() => location.pathname === '/trips');
     assert.equal(await page.isVisible('header .cms-change-btn'), true);
@@ -469,12 +480,19 @@ describe('trip cards from Supabase and homepage Edit Mode', { skip: playwright ?
     await page.waitForSelector('dialog.cr .cr-done');
     assert.deepEqual(db.changeRows, [{ category: 'Copy / Page Content', context: 'Hosted tennis trips (/trips)', description: 'Reword the intro.', priority: 'Whenever' }]);
     await page.click('dialog.cr .cr-ok');
-    // on a phone it is still in the header and on screen
+    // a reload with Edit Mode still on keeps it; a fresh admin visit (Edit Mode off) does not show it
+    await page.reload();
+    await page.waitForSelector('header .cms-change-btn', { state: 'visible' });
+    const fresh = await open({ as: 'admin', at: '/trips' });
+    await fresh.page.waitForSelector('header .cms-change-btn', { state: 'attached' });
+    assert.equal(await fresh.page.isVisible('header .cms-change-btn'), false);
+    // on a phone with Edit Mode on it is still in the header and on screen
     const phone = await open({ as: 'admin', viewport: { width: 390, height: 844 } });
-    await phone.page.waitForSelector('header .cms-change-btn');
+    await editOn(phone.page);
+    await phone.page.waitForSelector('header .cms-change-btn', { state: 'visible' });
     assert.deepEqual(await phone.page.$eval('header .cms-change-btn', (b) => { const r = b.getBoundingClientRect(); return { on: r.left >= 0 && r.right <= innerWidth, noScroll: document.documentElement.scrollWidth <= innerWidth }; }), { on: true, noScroll: true });
     // logging out takes it away
-    await page.goBack();
+    await page.goto('/');
     await page.waitForSelector('.cms-bar');
     await page.click('button.cms-logout');
     await page.waitForSelector('header .cms-change-btn', { state: 'detached' });

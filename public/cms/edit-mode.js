@@ -64,6 +64,9 @@
   function sync() {
     if (!bar) return;
     bar.hidden = !onHome();
+    // "Request a Change" shows in the site header only while Edit Mode is switched on (on any page of the site).
+    var change = document.querySelector('header .cms-change-btn');
+    if (change) change.hidden = !editing;
     bar.querySelector('#cms-toggle').checked = editing;
     var was = document.body.classList.contains('cms-edit');
     document.body.classList.toggle('cms-edit', active());
@@ -149,7 +152,7 @@
     }
     return quickAdd;
   }
-  // "Request a Change": a prominent button in the site header on every page, for admins only. The form is
+  // "Request a Change": a prominent button in the site header, for admins only, and only while Edit Mode is on. The form is
   // public/cms/change-request.js; it needs the photo helpers in quick-add.js for an optional screenshot.
   var changeForm = null;
   function loadChangeForm() {
@@ -174,6 +177,7 @@
     b.type = 'button';
     b.className = 'cms-change-btn';
     b.textContent = 'Request a Change';
+    b.hidden = !editing;
     b.addEventListener('click', function () {
       loadChangeForm().then(function (cr) { cr.open({ client: client }); }, function () { say('The form did not load. Check your connection.'); });
     });

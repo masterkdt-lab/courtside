@@ -300,3 +300,7 @@ The footer's utility links now read About Courtside · Privacy · Dashboard · C
 - **Why those four:** the emails and the Sheet's rows carry the name as text; the dates are written into the confirmation emails and the Sheet's Weeks tab; the request flow and emails are written around Katie; and taking the trip out of Live removes its card and page while the form, Sheet and emails keep running. None of that code reads Supabase, so an edit here cannot break it, but it can make the site disagree with it.
 - **The live page.** `/trips/spanish-offseason` is still the hand-built page unless an admin presses Publish in Studio. Then the published copy is drawn by the shared template, with this trip's own "Request your place" link to the Sheet-backed flow (`#/start`), never the Studio request modal. With the CMS off, Supabase unreachable or nothing published, the hand-built page shows. Its five questions become the standard locked five when published.
 - No Sheets, mailer or route file changed; no new function.
+
+## 22. "Request a Change" in the site header follows Edit Mode (KC, 2026-12-14)
+
+On the public site the header's "Request a Change" button now shows only while a signed-in admin has Edit Mode switched on (and stays as they move between pages with it on). With Edit Mode off, a signed-in admin's site looks exactly like a visitor's. The buttons on `/admin` and in Studio are unchanged: those screens are admin-only already.
