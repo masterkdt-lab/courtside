@@ -169,7 +169,7 @@ Two separate things exist.
 - Project `courtside`, ref `blpemkpfkqfutzdbuezy`, region us-east-1, in the `nextwave` organization. Dashboard: https://supabase.com/dashboard/project/blpemkpfkqfutzdbuezy
 - Applied from this repo with the CLI: the migration (`supabase db push`), `seed.sql`, `assign-roles.sql`, and the Auth settings in `supabase/config.jsonc` (`supabase config push`): sign-ups off, 10-character passwords, email links valid 24 hours, redirects limited to `/admin` on production, this branch's preview and localhost.
 - `public/cms/supabase-config.js` holds the project address and the publishable key. The database password is in `.env` (git-ignored) as `SUPABASE_DB_PASSWORD`. No secret key is stored anywhere in the repo or on Vercel.
-- Accounts: kc@nextwave.bet and jk@nextwave.bet are `admin`; team@courtsidetravel.co is `host`. They were created without passwords; each person chooses one from a one-time link.
+- Accounts: kc@nextwave.bet, jk@nextwave.bet and katie.dellich@gmail.com are `admin`; team@courtsidetravel.co is `host`. They are created without passwords (invite in the dashboard; the profile row arrives as `guest`); each person chooses a password of at least 10 characters from the one-time link, then `supabase/assign-roles.sql` raises the role. The script does not create the auth user.
 
 ## 10. Phase 3 as built
 
